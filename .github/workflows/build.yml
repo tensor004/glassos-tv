@@ -35,6 +35,7 @@ jobs:
           python3 /tmp/liquid/apply_cc.py .
           mkdir -p app/src/main/assets/night
           cp /tmp/liquid/*.jpg app/src/main/assets/night/
+          cp /tmp/liquid/*.png app/src/main/assets/night/
           grep -q "Sampler" $D/GlassPainter.kt
           grep -q "repeat(2) {" $D/Backdrop.kt
           grep -q "blurL_" $D/WallpaperStore.kt
@@ -43,7 +44,7 @@ jobs:
           grep -q "homeStyleRow" $D/Overlays.kt
           grep -q "NightPhotos" $D/WallpaperStore.kt
           grep -q "drawPill" $D/ControlCenter.kt
-          test "$(ls app/src/main/assets/night | wc -l)" -ge 5
+          test "$(ls app/src/main/assets/night | wc -l)" -ge 10
 
       - name: Set up Java
         uses: actions/setup-java@v4

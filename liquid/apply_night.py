@@ -85,6 +85,9 @@ patch("HomeScreen.kt", [
      "        if (NightStyle.isOn(ctx)) fallbackSlides(id) else HeroRepo.cachedTitles(ctx, prefs.topShelf).ifEmpty { fallbackSlides(id) }"),
     ("    private fun refreshTitles(id: String, token: Int) {\n",
      "    private fun refreshTitles(id: String, token: Int) {\n        if (NightStyle.isOn(ctx)) return\n"),
+    # 8b. the depth effect follows the wallpaper
+    ("        val token = ++wallToken\n",
+     "        val token = ++wallToken\n        if (::night.isInitialized) night.syncScene(id)\n"),
     # 9. apps for the dock
     ("    private fun applyApps(list: List<AppEntry>) {\n        apps = list\n",
      "    private fun applyApps(list: List<AppEntry>) {\n        apps = list\n        if (::night.isInitialized) night.setApps(list)\n"),

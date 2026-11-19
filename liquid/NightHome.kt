@@ -6,9 +6,14 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -94,22 +99,188 @@ object NightWeather {
     }
 }
 
-/** The large clock: thin digits with a soft white-to-lilac fade, like the tvOS 26 lock screen. */
+/**
+ * The large clock as Liquid Glass digits (tvOS 26): the blurred wallpaper seen through the glyphs, a light wash,
+ * a bright rim and a soft shadow under them.
+ */
 class BigClock(ctx: Context) : View(ctx) {
     var text = ""
         set(v) { if (v != field) { field = v; invalidate() } }
-    private val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Fonts.light
-        textAlign = Paint.Align.CENTER
+    private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.medium; textAlign = Paint.Align.CENTER }
+    private val rim = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Fonts.medium; textAlign = Paint.Align.CENTER; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
     }
+    private val m = Matrix()
+    private val loc = IntArray(2)
+    private var seenBmp: Bitmap? = null
+    private var seen: BitmapShader? = null
+    private var wash: LinearGradient? = null
+    private var edge: LinearGradient? = null
+    private val bright = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+        1.4f, 0f, 0f, 0f, 36f,
+        0f, 1.4f, 0f, 0f, 36f,
+        0f, 0f, 1.4f, 0f, 36f,
+        0f, 0f, 0f, 1f, 0f
+    )))
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xF8FFFFFF.toInt(), 0xBFE6D2F4.toInt(), Shader.TileMode.CLAMP)
-        p.textSize = h * 1.12f
+        body.textSize = h * 1.12f
+        rim.textSize = h * 1.12f
+        rim.strokeWidth = dp(1.6f)
+        wash = LinearGradient(0f, 0f, 0f, h.toFloat(), 0x80FFFFFF.toInt(), 0x1FFFFFFF, Shader.TileMode.CLAMP)
+        edge = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
+            intArrayOf(0xF2FFFFFF.toInt(), 0x59FFFFFF, 0xB3FFFFFF.toInt(), 0x40FFFFFF), floatArrayOf(0f, 0.45f, 0.75f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawText(text, width / 2f, height * 0.86f, p)
+        if (text.isEmpty()) return
+        val x = width / 2f
+        val y = height * 0.86f
+        // The shadow under the glass, which also gives the digits their depth against the wallpaper.
+        body.shader = null
+        body.colorFilter = null
+        body.color = 0x2EFFFFFF
+        body.setShadowLayer(dp(20f), 0f, dp(8f), 0x80000000.toInt())
+        c.drawText(text, x, y, body)
+        body.clearShadowLayer()
+        // The wallpaper, blurred and a little brighter, seen through the digits.
+        val bmp = Backdrop.a.bmp
+        if (bmp != null) {
+            if (bmp !== seenBmp) { seenBmp = bmp; seen = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            getLocationInWindow(loc)
+            m.set(Backdrop.a.m)
+            m.postTranslate(-loc[0].toFloat(), -loc[1].toFloat())
+            seen?.setLocalMatrix(m)
+            body.shader = seen
+            body.colorFilter = bright
+            body.alpha = 215
+            c.drawText(text, x, y, body)
+            body.colorFilter = null
+        }
+        body.shader = wash
+        body.alpha = 255
+        c.drawText(text, x, y, body)
+        rim.shader = edge
+        c.drawText(text, x, y, rim)
+    }
+}
+
+/** The foreground of the wallpaper (mountain, trees) drawn over the clock, so the digits sit behind it. */
+class DepthView(ctx: Context) : View(ctx) {
+    var fg: Bitmap? = null
+        set(v) { field = v; invalidate() }
+
+    override fun onDraw(c: Canvas) {
+        fg?.let { c.drawBitmap(it, 0f, 0f, null) }
+    }
+}
+
+/** A small weather symbol next to the weather text. */
+class WxIcon(ctx: Context, private val px: Int) : View(ctx) {
+    /** 0 sun, 1 partly cloudy, 2 cloud, 3 rain, 4 snow, 5 fog or haze, 6 storm, 7 moon */
+    var kind = 2
+        set(v) { if (v != field) { field = v; invalidate() } }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val path2 = Path()
+
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(px, px)
+
+    private fun sun(c: Canvas, cx: Float, cy: Float, r: Float) {
+        p.style = Paint.Style.FILL
+        p.color = 0xFFFFD60A.toInt()
+        c.drawCircle(cx, cy, r, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = r * 0.34f
+        p.strokeCap = Paint.Cap.ROUND
+        for (k in 0 until 8) {
+            val a = Math.toRadians(k * 45.0)
+            val ca = Math.cos(a).toFloat()
+            val sa = Math.sin(a).toFloat()
+            c.drawLine(cx + r * 1.5f * ca, cy + r * 1.5f * sa, cx + r * 1.95f * ca, cy + r * 1.95f * sa, p)
+        }
+    }
+
+    private fun cloud(c: Canvas, cx: Float, cy: Float, s: Float) {
+        p.style = Paint.Style.FILL
+        p.color = 0xFFF2F2F7.toInt()
+        c.drawCircle(cx - s * 0.22f, cy + s * 0.04f, s * 0.2f, p)
+        c.drawCircle(cx + s * 0.04f, cy - s * 0.08f, s * 0.27f, p)
+        c.drawCircle(cx + s * 0.3f, cy + s * 0.06f, s * 0.18f, p)
+        c.drawRoundRect(cx - s * 0.42f, cy + s * 0.05f, cx + s * 0.48f, cy + s * 0.24f, s * 0.1f, s * 0.1f, p)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val s = px.toFloat()
+        val cx = s / 2f
+        val cy = s / 2f
+        when (kind) {
+            0 -> sun(c, cx, cy, s * 0.2f)
+            1 -> { sun(c, cx - s * 0.13f, cy - s * 0.13f, s * 0.13f); cloud(c, cx + s * 0.06f, cy + s * 0.1f, s * 0.82f) }
+            2 -> cloud(c, cx, cy, s * 0.98f)
+            3 -> {
+                cloud(c, cx, cy - s * 0.12f, s * 0.9f)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = s * 0.07f
+                p.strokeCap = Paint.Cap.ROUND
+                p.color = 0xFF64D2FF.toInt()
+                for (k in -1..1) c.drawLine(cx + k * s * 0.2f + s * 0.04f, cy + s * 0.22f, cx + k * s * 0.2f - s * 0.04f, cy + s * 0.4f, p)
+            }
+            4 -> {
+                cloud(c, cx, cy - s * 0.12f, s * 0.9f)
+                p.style = Paint.Style.FILL
+                p.color = Color.WHITE
+                for (k in -1..1) c.drawCircle(cx + k * s * 0.2f, cy + s * 0.32f, s * 0.05f, p)
+            }
+            5 -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = s * 0.08f
+                p.strokeCap = Paint.Cap.ROUND
+                p.color = 0xFFE5E5EA.toInt()
+                c.drawLine(cx - s * 0.36f, cy - s * 0.2f, cx + s * 0.36f, cy - s * 0.2f, p)
+                c.drawLine(cx - s * 0.28f, cy, cx + s * 0.4f, cy, p)
+                c.drawLine(cx - s * 0.36f, cy + s * 0.2f, cx + s * 0.3f, cy + s * 0.2f, p)
+            }
+            6 -> {
+                cloud(c, cx, cy - s * 0.12f, s * 0.9f)
+                p.style = Paint.Style.FILL
+                p.color = 0xFFFFD60A.toInt()
+                path.reset()
+                path.moveTo(cx + s * 0.04f, cy + s * 0.1f)
+                path.lineTo(cx - s * 0.1f, cy + s * 0.3f)
+                path.lineTo(cx, cy + s * 0.3f)
+                path.lineTo(cx - s * 0.06f, cy + s * 0.46f)
+                path.lineTo(cx + s * 0.12f, cy + s * 0.24f)
+                path.lineTo(cx + s * 0.02f, cy + s * 0.24f)
+                path.close()
+                c.drawPath(path, p)
+            }
+            else -> {
+                p.style = Paint.Style.FILL
+                p.color = 0xFFE8E6FF.toInt()
+                path.reset(); path2.reset()
+                path.addCircle(cx, cy, s * 0.32f, Path.Direction.CW)
+                path2.addCircle(cx + s * 0.16f, cy - s * 0.12f, s * 0.28f, Path.Direction.CW)
+                path.op(path2, Path.Op.DIFFERENCE)
+                c.drawPath(path, p)
+            }
+        }
+    }
+
+    companion object {
+        fun kindFor(text: String, hour: Int): Int {
+            val t = text.lowercase()
+            return when {
+                "thunder" in t -> 6
+                "snow" in t || "sleet" in t || "blizzard" in t || "ice" in t -> 4
+                "rain" in t || "drizzle" in t || "shower" in t -> 3
+                "fog" in t || "mist" in t || "haze" in t || "smoke" in t || "dust" in t -> 5
+                "partly" in t -> 1
+                "cloud" in t || "overcast" in t -> 2
+                "sun" in t || "clear" in t -> if (hour in 6..18) 0 else 7
+                else -> 2
+            }
+        }
     }
 }
 
@@ -229,14 +400,29 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     private val main = Handler(Looper.getMainLooper())
 
     private val hello = TextView(context).apply {
-        textSize = 21f; typeface = Fonts.medium; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER
+        textSize = 15f; typeface = Fonts.medium; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER
         setShadowLayer(dp(8f), 0f, dp(1f), 0x66000000)
     }
     private val dateLine = TextView(context).apply {
-        textSize = 25f; typeface = Fonts.medium; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
+        textSize = 17f; typeface = Fonts.medium; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
         setShadowLayer(dp(8f), 0f, dp(1f), 0x66000000)
     }
     private val clock = BigClock(context)
+    private val depth = DepthView(context)
+    private val wxSep = TextView(context).apply {
+        text = "\u00B7"; textSize = 17f; typeface = Fonts.medium; setTextColor(0xCCFFFFFF.toInt())
+        setShadowLayer(dp(8f), 0f, dp(1f), 0x66000000)
+    }
+    private val wxIcon = WxIcon(context, sh * 24 / 1080)
+    private val wxText = TextView(context).apply {
+        textSize = 14f; typeface = Fonts.medium; setTextColor(0xE6FFFFFF.toInt())
+        setShadowLayer(dp(8f), 0f, dp(1f), 0x66000000)
+    }
+    private val dateRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val clockW = sw / 2
+    private val clockH = sh * 230 / 1080
+    private val clockTop = sh * 150 / 1080
+    private val clockLeft = (sw - sw / 2) / 2
     private val iconPx = (sh * 108 / 1080)
     private val gapPx = (sh * 20 / 1080)
     private val padH = (sh * 34 / 1080)
@@ -280,6 +466,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     private val button = NightButton(context, sh * 82 / 1080, Glyph.TOGGLES)
 
     private var shownPkgs: List<String> = emptyList()
+    private var shownScene: String? = null
     private var weather: String? = null
     private var lastFocus: DockIcon? = null
     private var focusedIcon: DockIcon? = null
@@ -289,9 +476,14 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         clipToPadding = false
         val greeting = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         greeting.addView(hello, LinearLayout.LayoutParams(-2, -2))
-        greeting.addView(dateLine, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(2f) })
+        dateRow.addView(dateLine, LinearLayout.LayoutParams(-2, -2))
+        dateRow.addView(wxSep, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dpi(8f) })
+        dateRow.addView(wxIcon, LinearLayout.LayoutParams(sh * 24 / 1080, sh * 24 / 1080).apply { leftMargin = dpi(8f) })
+        dateRow.addView(wxText, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dpi(5f) })
+        greeting.addView(dateRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(2f) })
         addView(greeting, LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = sh * 50 / 1080 })
-        addView(clock, LayoutParams(sw / 2, sh * 320 / 1080, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = sh * 200 / 1080 })
+        addView(clock, LayoutParams(clockW, clockH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = clockTop })
+        addView(depth, LayoutParams(clockW, clockH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = clockTop })
 
         row.setPadding(padH, 0, padH, 0)
         scroll.addView(row, FrameLayout.LayoutParams(-2, -1))
@@ -322,9 +514,26 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         hello.text = if (name.isEmpty()) part else "$part, $name"
         val date = SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(now)
         val wx = weather
-        dateLine.text = if (wx.isNullOrEmpty()) date else "$date  ·  $wx"
+        dateLine.text = date
+        val has = !wx.isNullOrEmpty()
+        val vis = if (has) View.VISIBLE else View.GONE
+        wxSep.visibility = vis; wxIcon.visibility = vis; wxText.visibility = vis
+        if (has) { wxText.text = wx; wxIcon.kind = WxIcon.kindFor(wx!!, hour) }
         val fmt = if (android.text.format.DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
         clock.text = android.text.format.DateFormat.format(fmt, now.time).toString()
+        syncScene(home.prefs.scene)
+    }
+
+    /** The depth effect: for the bundled photo wallpapers, the foreground is cut out and drawn over the clock. */
+    fun syncScene(scene: String) {
+        if (!active || scene == shownScene) return
+        shownScene = scene
+        val key = if (scene.startsWith("scene:p-")) scene.removePrefix("scene:p-") else null
+        if (key == null) { depth.fg = null; return }
+        Thread {
+            val b = NightPhotos.cutout(context, key, sw, sh, clockLeft, clockTop, clockW, clockH)
+            main.post { if (shownScene == scene) depth.fg = b }
+        }.apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
     }
 
     fun refreshWeather(force: Boolean) {
@@ -443,6 +652,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     }
 
     fun invalidateGlass() {
+        clock.invalidate()
         bar.invalidate()
         button.invalidate()
     }
@@ -580,6 +790,41 @@ object NightPhotos {
         if (name.startsWith("p-")) photo(ctx, name.removePrefix("p-"), w, h)?.let { return it }
         return WallpaperGen.render(if (name.startsWith("p-")) "desert" else name, w, h)
     }
+
+    /**
+     * The part of the photo that lies in the clock's rectangle, with only the foreground opaque (the mask is
+     * assets/night/<key>_mask.png, white where the foreground is). Drawn over the clock it puts the digits behind it.
+     */
+    fun cutout(ctx: Context, key: String, sw: Int, sh: Int, left: Int, top: Int, w: Int, h: Int): Bitmap? = try {
+        val photo = ctx.assets.open("night/$key.jpg").use { BitmapFactory.decodeStream(it) }
+        val mask = ctx.assets.open("night/${key}_mask.png").use { BitmapFactory.decodeStream(it) }
+        if (photo == null || mask == null) null
+        else {
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val p = Paint(Paint.FILTER_BITMAP_FLAG)
+            val m = Matrix()
+            m.setScale(sw / photo.width.toFloat(), sh / photo.height.toFloat())
+            m.postTranslate(-left.toFloat(), -top.toFloat())
+            Canvas(out).drawBitmap(photo, m, p)
+            val alpha = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val mm = Matrix()
+            mm.setScale(sw / mask.width.toFloat(), sh / mask.height.toFloat())
+            mm.postTranslate(-left.toFloat(), -top.toFloat())
+            val ap = Paint(Paint.FILTER_BITMAP_FLAG)
+            ap.colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f,
+                1f, 0f, 0f, 0f, 0f
+            )))
+            Canvas(alpha).drawBitmap(mask, mm, ap)
+            val dst = Paint()
+            dst.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            Canvas(out).drawBitmap(alpha, 0f, 0f, dst)
+            photo.recycle(); mask.recycle(); alpha.recycle()
+            out
+        }
+    } catch (e: Throwable) { null }
 
     private fun photo(ctx: Context, key: String, w: Int, h: Int): Bitmap? = try {
         val src = ctx.assets.open("night/$key.jpg").use { BitmapFactory.decodeStream(it) }
