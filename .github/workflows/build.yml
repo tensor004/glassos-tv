@@ -33,6 +33,7 @@ jobs:
           cp /tmp/liquid/NightHome.kt $D/NightHome.kt
           python3 /tmp/liquid/apply_night.py .
           python3 /tmp/liquid/apply_cc.py .
+          python3 /tmp/liquid/apply_cc2.py .
           mkdir -p app/src/main/assets/night
           cp /tmp/liquid/*.jpg app/src/main/assets/night/
           cp /tmp/liquid/*.png app/src/main/assets/night/
@@ -44,6 +45,8 @@ jobs:
           grep -q "homeStyleRow" $D/Overlays.kt
           grep -q "NightPhotos" $D/WallpaperStore.kt
           grep -q "drawPill" $D/ControlCenter.kt
+          grep -q "drawSlider" $D/ControlCenter.kt
+          grep -q "ACCESS_FINE_LOCATION" app/src/main/AndroidManifest.xml
           test "$(ls app/src/main/assets/night | wc -l)" -ge 10
 
       - name: Set up Java

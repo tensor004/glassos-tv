@@ -54,6 +54,44 @@ object NightStyle {
     fun setCity(ctx: Context, v: String) {
         sp(ctx).edit().putString("city", v.trim()).remove("wx").remove("wxAt").apply()
     }
+
+    /** The Wi-Fi name in Control Center needs the location permission; it is asked for once. */
+    fun askedLocation(ctx: Context): Boolean = sp(ctx).getBoolean("askedLoc", false)
+    fun setAskedLocation(ctx: Context) { sp(ctx).edit().putBoolean("askedLoc", true).apply() }
+}
+
+/**
+ * The brightness bar in Control Center. A TV's backlight is not reachable from an app, so this dims GlassOS itself:
+ * a black veil over its own window, from none (bar full) to 75% (bar empty).
+ */
+object Dimmer {
+    private var veil: View? = null
+
+    /** The bar position, 0 (dimmest) to 1 (full). */
+    fun level(ctx: Context): Float = ctx.getSharedPreferences("glass_night", Context.MODE_PRIVATE).getFloat("bright", 1f)
+
+    fun set(ctx: Context, v: Float) {
+        ctx.getSharedPreferences("glass_night", Context.MODE_PRIVATE).edit().putFloat("bright", v.coerceIn(0f, 1f)).apply()
+        apply(ctx)
+    }
+
+    fun apply(ctx: Context) {
+        var c: Context? = ctx
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val a = c as? android.app.Activity ?: return
+        if (!a.window.decorView.isAttachedToWindow) return
+        var v = veil
+        if (v == null || v.context !== a) {
+            v = View(a)
+            v.isFocusable = false
+            v.isClickable = false
+            a.addContentView(v, FrameLayout.LayoutParams(-1, -1))
+            veil = v
+        }
+        val on = NightStyle.isOn(ctx)
+        val alpha = if (on) ((1f - level(ctx)) * 0.75f * 255).toInt() else 0
+        v.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
+    }
 }
 
 /** Weather for the typed city from wttr.in, kept for 30 minutes. Sends the city name and nothing else. */
@@ -421,7 +459,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     private val dateRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val clockW = sw / 2
     private val clockH = sh * 230 / 1080
-    private val clockTop = sh * 150 / 1080
+    private val clockTop = sh * 195 / 1080
     private val clockLeft = (sw - sw / 2) / 2
     private val iconPx = (sh * 108 / 1080)
     private val gapPx = (sh * 20 / 1080)
@@ -522,6 +560,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         val fmt = if (android.text.format.DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
         clock.text = android.text.format.DateFormat.format(fmt, now.time).toString()
         syncScene(home.prefs.scene)
+        Dimmer.apply(context)
     }
 
     /** The depth effect: for the bundled photo wallpapers, the foreground is cut out and drawn over the clock. */
