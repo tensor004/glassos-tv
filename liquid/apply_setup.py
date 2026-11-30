@@ -170,14 +170,38 @@ S.append(('''    private fun photoStep() {
 
     private fun photoStepOld() {
         title.text = "Profile photo"'''))
-# permissions: only the two that matter are listed
-S.append(("        for (g in Grants.ALL) {\n            val r = RowView", "        for (g in Grants.ALL.take(2)) {\n            val r = RowView"))
-S.append(("        if (Grants.allGranted(context)) status.text = \"All set: every permission is granted.\"\n        setUp.requestFocus()",
-          "        if (Grants.ALL.take(2).all { it.isGranted(context) }) status.text = \"All set: every permission is granted.\"\n        setUp.requestFocus()"))
-S.append(("        if (Grants.allGranted(context)) { status.text = \"All set: every permission is granted.\"; return }",
-          "        if (Grants.ALL.take(2).all { it.isGranted(context) }) { status.text = \"All set: every permission is granted.\"; return }"))
-S.append(("val missing = r.ok.filterValues { !it }.keys.map { it.title }",
-          "val missing = r.ok.filterValues { !it }.keys.filter { it in Grants.ALL.take(2) }.map { it.title }"))
+# permissions: the two that matter, each opening Android's own settings screen
+S.append(("""        subtitle.text = "GlassOS does not grant permissions by itself. You control each permission in Android settings."
+""", """        subtitle.text = "Two permissions bring GlassOS back after the Home button."
+"""))
+S.append(("""            "Select a permission below and enable it in the TV's settings. You can skip any permission; the related feature will simply be limited.",
+""", """            "Choose one, allow GlassOS in the TV's settings, then press Back to return here. You can skip both.",
+"""))
+S.append(("""        for (g in Grants.ALL) {
+            val r = RowView(context, g.title).apply { isFocusable = false; isClickable = false }""",
+          """        for (g in Grants.ALL.take(2)) {
+            val r = RowView(context, g.title).apply { onClick = { openGrant(g) } }"""))
+S.append(("box.addView(r, LinearLayout.LayoutParams(-1, dpi(34f)).apply { bottomMargin = dpi(3f) })",
+          "box.addView(r, LinearLayout.LayoutParams(-1, dpi(52f)).apply { bottomMargin = dpi(8f) })"))
+S.append(("""        navButton("Refresh status") { refreshGrants(); status.text = "Permission status refreshed." }
+        navButton(if (single) "Close" else "Skip") { next() }.requestFocus()
+    }
+""", """        navButton(if (single) "Close" else "Continue", primary = true) { next() }
+        grantRows.firstOrNull()?.second?.requestFocus()
+    }
+
+    /** Opens the Android settings screen where this permission is allowed. */
+    private fun openGrant(g: Grants.Grant) {
+        val i = if (g === Grants.ALL[0]) android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            else android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + context.packageName))
+        try { context.startActivity(i) } catch (e: Throwable) {
+            Toast.makeText(context, "Open Settings > Apps > Special app access and allow GlassOS.", Toast.LENGTH_LONG).show()
+        }
+    }
+"""))
+S.append(('r.valueView.text = if (ok) "✓  " + g.why else g.why', 'r.valueView.text = if (ok) "✓  Allowed" else "Allow"'))
+S.append(("fun onReturned() { if (isOpen && step == Step.HOME) {", "fun onReturned() { if (isOpen && step == Step.PERMISSIONS) { refreshGrants(); invalidateDeep(panel) }\n        if (isOpen && step == Step.HOME) {"))
 S.append(('        title.text = "You are all set"', '        title.text = if (prefs.name.isEmpty()) "You are all set" else "You are all set, ${prefs.name}"'))
 # new views
 S.append(('''    /** Step dots at the top of the panel. */''', '''    /** A macOS style capsule: white with black text (primary), or a dim capsule with white text that turns white on focus. */
