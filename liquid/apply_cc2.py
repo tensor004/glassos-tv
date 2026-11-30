@@ -47,12 +47,13 @@ rep("    var progress = -1f\n        set(v) { if (field != v) { field = v; inval
         set(v) { if (field != v) { field = v; invalidate() } }
     /** A slider tile reports its new position (0..1) when Left or Right is pressed on it. */
     var onProgress: ((Float) -> Unit)? = null
+    var step = 0.0625f
     private val glass = GlassPainter().apply {
         this.stroke = ctx.dp(0.9f)
-        this.tint = 0.07f
-        this.dark = 0.5f
-        this.sheen = 0.1f
-        this.highlight = 0.75f
+        this.tint = 0.03f
+        this.dark = 0.64f
+        this.sheen = 0.06f
+        this.highlight = 0.6f
         this.border = 0.2f
     }
     private val clipPath = Path()
@@ -76,25 +77,30 @@ rep("""        rect.set(0f, 0f, w, h)
 """, """        rect.set(0f, 0f, w, h)
         val rad = h / 2f
         if (slider) { drawSlider(c, f, w, h, rad); return }
-        glass.tint = if (on) 0.16f else 0.07f
+        glass.tint = 0.03f + 0.08f * f + (if (on) 0.07f else 0f)
         glass.draw(c, this, rect, rad)
         if (f > 0.01f) {
-            fill.color = alphaOf(Color.WHITE, 0.94f * f)
-            c.drawRoundRect(rect, rad, rad, fill)
+            gl.style = Paint.Style.STROKE
+            gl.strokeWidth = dp(2f)
+            gl.color = alphaOf(Color.WHITE, 0.9f * f)
+            val hs = gl.strokeWidth / 2
+            rect.inset(hs, hs)
+            c.drawRoundRect(rect, rad - hs, rad - hs, gl)
+            gl.style = Paint.Style.FILL
         }
-        val col = lerpColor(Color.WHITE, 0xFF1C1C1E.toInt(), f)
+        val col = Color.WHITE
 """)
 
 rep("    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(cellW, size + labelH)\n", """    /** A volume or brightness bar in the Night Scene panel: a glass stadium filled with white up to [progress]. */
     private fun drawSlider(c: Canvas, f: Float, w: Float, h: Float, rad: Float) {
-        glass.tint = 0.07f
+        glass.tint = 0.03f
         glass.draw(c, this, rect, rad)
         val p = progress.coerceIn(0f, 1f)
         c.save()
         clipPath.reset()
         clipPath.addRoundRect(rect, rad, rad, Path.Direction.CW)
         c.clipPath(clipPath)
-        fill.color = alphaOf(Color.WHITE, 0.62f + 0.34f * f)
+        fill.color = alphaOf(Color.WHITE, 0.30f + 0.12f * f)
         c.drawRect(0f, 0f, w * p, h, fill)
         c.restore()
         if (f > 0.01f) {
@@ -106,14 +112,21 @@ rep("    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(cellW, si
             c.drawRoundRect(rect, rad - hs, rad - hs, gl)
             gl.style = Paint.Style.FILL
         }
-        val ink = if (w * p > h * 0.78f) 0xFF1C1C1E.toInt() else Color.WHITE
-        Glyphs.draw(c, glyph, h * 0.5f, h / 2f, h * 0.40f, ink, gl)
+        Glyphs.draw(c, glyph, h * 0.5f, h / 2f, h * 0.40f, Color.WHITE, gl)
         gl.style = Paint.Style.FILL
+        val t = text
+        if (t != null) {
+            val oldSize = textPaint.textSize
+            textPaint.textSize = h * 0.36f
+            textPaint.color = Color.WHITE
+            c.drawText(t, w - h * 0.62f, h / 2f - (textPaint.ascent() + textPaint.descent()) / 2, textPaint)
+            textPaint.textSize = oldSize
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (slider && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            val d = if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -0.0625f else 0.0625f
+            val d = if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -step else step
             progress = (progress + d).coerceIn(0f, 1f)
             onProgress?.invoke(progress)
             return true
@@ -126,9 +139,26 @@ rep("    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(cellW, si
 
 # the square buttons use the glass too
 rep("            fill.color = if (dark) lerpColor(0x99121316.toInt(), 0xFAFFFFFF.toInt(), f)\n                else alphaOf(Color.WHITE, rest + (0.97f - rest) * f)\n",
-    "            if (dark) glass.draw(c, this, rect, rad)\n"
-    "            fill.color = if (dark) alphaOf(Color.WHITE, 0.94f * f)\n                else alphaOf(Color.WHITE, rest + (0.97f - rest) * f)\n")
+    "            if (dark) { glass.tint = 0.03f + 0.08f * f + (if (on) 0.07f else 0f); glass.draw(c, this, rect, rad) }\n"
+    "            fill.color = if (dark) 0\n                else alphaOf(Color.WHITE, rest + (0.97f - rest) * f)\n")
 rep("alphaOf(Color.WHITE, (if (dark) 0.30f else 0.22f) * (1 - f))", "alphaOf(Color.WHITE, (if (dark) 0f else 0.22f) * (1 - f))")
+# selected square: a white ring instead of a white fill; glyph stays white
+rep("            val dark = maxOf(f, if (on) 1f else 0f)\n            val col = lerpColor(Color.WHITE, 0xFF1C1C1E.toInt(), dark)\n",
+    """            if (dark && f > 0.01f) {
+                gl.style = Paint.Style.STROKE
+                gl.strokeWidth = dp(2f)
+                gl.color = alphaOf(Color.WHITE, 0.9f * f)
+                val hs = gl.strokeWidth / 2
+                rect.inset(hs, hs)
+                c.drawRoundRect(rect, rad - hs, rad - hs, gl)
+                rect.inset(-hs, -hs)
+                gl.style = Paint.Style.FILL
+            }
+            val dark = if (this.dark) 0f else maxOf(f, if (on) 1f else 0f)
+            val col = lerpColor(Color.WHITE, 0xFF1C1C1E.toInt(), dark)
+""")
+# darker dim veil behind the panel
+rep("c.drawColor(0xA8000000.toInt())", "c.drawColor(0xC8000000.toInt())")
 
 # ---- ControlCenter: grid with bars, helpers, the new tile set ----
 rep("    private fun nightGrid(pills: List<CcButton>, smalls: List<CcButton>): LinearLayout {\n",
@@ -145,6 +175,36 @@ rep("    private var memButton: CcButton? = null\n", """    private var volButto
         val a = audioMgr()
         a.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / a.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1).toFloat()
     } catch (e: Throwable) { 0f }
+
+    private fun volText(): String = Math.round(volLevel() * 100).toString()
+
+    private fun volMax(): Int = try { audioMgr().getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) } catch (e: Throwable) { 15 }
+
+    /** Raw volume and every system setting that might be the TV's brightness, for finding the real one. */
+    private fun debugInfo(): String {
+        val sb = StringBuilder()
+        try {
+            val a = audioMgr()
+            sb.append("vol ").append(a.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)).append("/").append(volMax())
+        } catch (e: Throwable) { }
+        val uris = listOf("system" to android.provider.Settings.System.CONTENT_URI,
+            "global" to android.provider.Settings.Global.CONTENT_URI,
+            "secure" to android.provider.Settings.Secure.CONTENT_URI)
+        for ((tag, u) in uris) {
+            try {
+                context.contentResolver.query(u, arrayOf("name", "value"), null, null, null)?.use { cur ->
+                    while (cur.moveToNext()) {
+                        val n = cur.getString(0) ?: continue
+                        val l = n.lowercase()
+                        if (l.contains("bright") || l.contains("backlight") || l.contains("picture")) {
+                            sb.append("  ").append(tag).append(":").append(n).append("=").append(cur.getString(1))
+                        }
+                    }
+                }
+            } catch (e: Throwable) { sb.append("  ").append(tag).append(":err") }
+        }
+        return sb.toString()
+    }
 
     private fun setVolume(p: Float) {
         try {
@@ -179,7 +239,7 @@ rep("    private var memButton: CcButton? = null\n", """    private var volButto
 
 rep("            timerButton?.let { b -> b.text = SleepTimer.remaining(context); b.on = b.text != null }\n",
     "            timerButton?.let { b -> b.text = SleepTimer.remaining(context); b.on = b.text != null }\n"
-    "            volButton?.let { b -> if (!b.isFocused) b.progress = volLevel() }\n")
+    "            volButton?.let { b -> if (!b.isFocused) { b.progress = volLevel(); b.text = volText() } }\n")
 
 rep('            wifi.label = "Wi-Fi"; wifi.sub = Net.networkName(ctx); wifi.tint = blue\n            dnd.sub = "Off"\n            audio.sub = "Sound & output"\n            timer.sub = "Off"\n            power.label = "Power Off"; power.sub = "Screen Off"; power.tint = 0xFFFF453A.toInt()\n',
     '            requestWifiName()\n            wifi.label = "Wi-Fi"; wifi.sub = wifiName(); wifi.tint = blue\n            audio.sub = "Sound & output"\n')
@@ -190,11 +250,38 @@ rep("""            val ambient = tile(Glyph.SPARKLE, "Ambient Mode") { openStd(a
 """, """            val vol = slider(Glyph.SPEAKER)
             volButton = vol
             vol.progress = volLevel()
-            vol.onProgress = { p -> setVolume(p) }
+            vol.text = volText()
+            vol.step = if (volMax() <= 30) 1f / volMax() else 0.02f
+            vol.onProgress = { p -> setVolume(p); vol.text = Math.round(p * 100).toString() }
+            // the TV's own volume keys: follow them at once instead of waiting for the next tick
+            val volRcv = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context, i: android.content.Intent) {
+                    if (!vol.isFocused) { vol.progress = volLevel(); vol.text = volText() }
+                }
+            }
+            var volReg = false
+            fun regVol() {
+                if (volReg) return
+                try { ctx.registerReceiver(volRcv, android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")); volReg = true } catch (e: Throwable) { }
+            }
+            vol.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { regVol() }
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (volReg) { try { ctx.unregisterReceiver(volRcv) } catch (e: Throwable) { }; volReg = false }
+                }
+            })
+            if (vol.isAttachedToWindow) regVol()
             val bright = slider(Glyph.SUN)
             bright.progress = Dimmer.level(ctx)
-            bright.onProgress = { p -> Dimmer.set(ctx, p) }
+            bright.text = Math.round(bright.progress * 100).toString()
+            bright.onProgress = { p -> Dimmer.set(ctx, p); bright.text = Math.round(p * 100).toString() }
             addCentered(nightGrid(listOf(wifi, bt, mem, audio), listOf(vol, bright), listOf(fire, pads, gear, acc)))
+            addCentered(TextView(ctx).apply {
+                text = debugInfo()
+                textSize = 9f
+                setTextColor(0x99FFFFFF.toInt())
+                maxWidth = nightW
+            })
 """)
 
 open(path, "w", encoding="utf-8").write(s)
