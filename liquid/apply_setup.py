@@ -275,4 +275,11 @@ S.append(('''    /** Step dots at the top of the panel. */''', '''    /** A macO
 
     /** Step dots at the top of the panel. */'''))
 edit("Setup.kt", S)
+# ---------- opening screen, launcher icon colours ----------
+edit("MainActivity.kt", [("        setContentView(home.root)\n", "        setContentView(home.root)\n        Splash.show(this)\n")])
+sp = os.path.join(root, "app/src/main/res/values/styles.xml")
+x = open(sp, encoding="utf-8").read()
+if x.count('<color name="night">#FF05060C</color>') != 1:
+    sys.exit("PATCH FAILED in styles.xml: night colour not found exactly once")
+open(sp, "w", encoding="utf-8").write(x.replace('<color name="night">#FF05060C</color>', '<color name="night">#FF000000</color>'))
 print("Setup wizard: all edits applied")

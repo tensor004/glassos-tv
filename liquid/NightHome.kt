@@ -973,3 +973,87 @@ object NightPhotos {
         }
     } catch (e: Throwable) { null }
 }
+
+/**
+ * The opening screen, once each time GlassOS starts: black, "GlassOS" in white and a thin progress line that fills,
+ * then everything fades into the home, like the macOS boot screen. It swallows keys while it is up (about 3 s).
+ */
+class Splash(ctx: Context) : View(ctx) {
+    private val word = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Fonts.medium; color = Color.WHITE; textAlign = Paint.Align.CENTER; letterSpacing = 0.03f
+    }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private var t = 0f
+
+    init {
+        setBackgroundColor(Color.BLACK)
+        isFocusable = true
+        isFocusableInTouchMode = true
+        isClickable = true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean = true
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean = true
+
+    private fun easeOut(x: Float): Float { val v = x.coerceIn(0f, 1f); val u = 1f - v; return 1f - u * u * u }
+    private fun easeInOut(x: Float): Float { val v = x.coerceIn(0f, 1f); return v * v * (3f - 2f * v) }
+
+    fun start() {
+        requestFocus()
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3000
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                t = it.animatedValue as Float
+                this@Splash.alpha = if (t > 0.86f) 1f - (t - 0.86f) / 0.14f else 1f
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { (parent as? android.view.ViewGroup)?.removeView(this@Splash) }
+            })
+            start()
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val a = easeOut(t / 0.28f)
+        val s = 0.92f + 0.08f * easeOut(t / 0.4f) + 0.03f * t
+        word.textSize = h * 0.075f
+        word.alpha = (255 * a).toInt()
+        val cy = h * 0.47f
+        c.save()
+        c.scale(s, s, w / 2f, cy)
+        c.drawText("GlassOS", w / 2f, cy - (word.ascent() + word.descent()) / 2f, word)
+        c.restore()
+        if (t > 0.22f) {
+            val ba = easeOut((t - 0.22f) / 0.1f)
+            val bw = w * 0.14f
+            val bh = dp(3f)
+            val top = cy + h * 0.11f
+            track.color = alphaOf(Color.WHITE, 0.22f * ba)
+            rect.set(w / 2f - bw / 2f, top, w / 2f + bw / 2f, top + bh)
+            c.drawRoundRect(rect, bh / 2f, bh / 2f, track)
+            val p = easeInOut((t - 0.25f) / 0.6f)
+            fillP.color = alphaOf(Color.WHITE, ba)
+            rect.set(w / 2f - bw / 2f, top, w / 2f - bw / 2f + bw * p, top + bh)
+            c.drawRoundRect(rect, bh / 2f, bh / 2f, fillP)
+        }
+    }
+
+    companion object {
+        @Volatile private var shown = false
+
+        /** Puts the opening screen over the activity's content; only the first call in a process does anything. */
+        fun show(a: android.app.Activity) {
+            if (shown) return
+            shown = true
+            val s = Splash(a)
+            a.addContentView(s, android.view.ViewGroup.LayoutParams(-1, -1))
+            s.post { s.start() }
+        }
+    }
+}
