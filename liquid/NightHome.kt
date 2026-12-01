@@ -12,6 +12,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
@@ -975,16 +976,23 @@ object NightPhotos {
 }
 
 /**
- * The opening screen, once each time GlassOS starts: black, "GlassOS" in white and a thin progress line that fills,
- * then everything fades into the home, like the macOS boot screen. It swallows keys while it is up (about 3 s).
+ * The opening screen, once each time GlassOS starts: black, with "glassOS" written out in white in one-line script, as
+ * if by hand (a pen path drawn with PathMeasure), then held and faded into the home. It swallows keys while it is up
+ * (about 3.6 s).
  */
 class Splash(ctx: Context) : View(ctx) {
-    private val word = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Fonts.medium; color = Color.WHITE; textAlign = Paint.Align.CENTER; letterSpacing = 0.03f
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 24f
+        color = Color.WHITE
     }
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
+    private val full = Path()
+    private val part = Path()
+    private val bounds = RectF()
+    private val measure: PathMeasure
+    private val total: Float
     private var t = 0f
 
     init {
@@ -992,22 +1000,127 @@ class Splash(ctx: Context) : View(ctx) {
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
+        val p = full
+        p.moveTo(215.0f, 214.0f)
+        p.cubicTo(207.2f, 212.3f, 183.2f, 201.7f, 168.0f, 204.0f)
+        p.cubicTo(152.8f, 206.3f, 132.7f, 218.3f, 124.0f, 228.0f)
+        p.cubicTo(115.3f, 237.7f, 112.3f, 250.7f, 116.0f, 262.0f)
+        p.cubicTo(119.7f, 273.3f, 133.3f, 291.3f, 146.0f, 296.0f)
+        p.cubicTo(158.7f, 300.7f, 180.7f, 297.3f, 192.0f, 290.0f)
+        p.cubicTo(203.3f, 282.7f, 210.0f, 264.7f, 214.0f, 252.0f)
+        p.cubicTo(218.0f, 239.3f, 215.5f, 206.0f, 216.0f, 214.0f)
+        p.cubicTo(216.5f, 222.0f, 217.7f, 273.7f, 217.0f, 300.0f)
+        p.cubicTo(216.3f, 326.3f, 217.5f, 352.3f, 212.0f, 372.0f)
+        p.cubicTo(206.5f, 391.7f, 196.3f, 408.7f, 184.0f, 418.0f)
+        p.cubicTo(171.7f, 427.3f, 151.7f, 429.7f, 138.0f, 428.0f)
+        p.cubicTo(124.3f, 426.3f, 107.3f, 415.7f, 102.0f, 408.0f)
+        p.cubicTo(96.7f, 400.3f, 102.3f, 387.0f, 106.0f, 382.0f)
+        p.cubicTo(109.7f, 377.0f, 121.0f, 378.7f, 124.0f, 378.0f)
+        p.moveTo(228.0f, 302.0f)
+        p.cubicTo(235.0f, 293.3f, 256.7f, 275.3f, 270.0f, 250.0f)
+        p.cubicTo(283.3f, 224.7f, 297.3f, 177.3f, 308.0f, 150.0f)
+        p.cubicTo(318.7f, 122.7f, 325.0f, 100.0f, 334.0f, 86.0f)
+        p.cubicTo(343.0f, 72.0f, 354.0f, 65.7f, 362.0f, 66.0f)
+        p.cubicTo(370.0f, 66.3f, 381.0f, 74.0f, 382.0f, 88.0f)
+        p.cubicTo(383.0f, 102.0f, 374.7f, 127.0f, 368.0f, 150.0f)
+        p.cubicTo(361.3f, 173.0f, 347.7f, 204.3f, 342.0f, 226.0f)
+        p.cubicTo(336.3f, 247.7f, 332.3f, 267.7f, 334.0f, 280.0f)
+        p.cubicTo(335.7f, 292.3f, 343.0f, 299.3f, 352.0f, 300.0f)
+        p.cubicTo(361.0f, 300.7f, 376.7f, 294.7f, 388.0f, 284.0f)
+        p.cubicTo(399.3f, 273.3f, 407.7f, 247.7f, 420.0f, 236.0f)
+        p.cubicTo(432.3f, 224.3f, 448.7f, 216.0f, 462.0f, 214.0f)
+        p.cubicTo(475.3f, 212.0f, 494.3f, 216.0f, 500.0f, 224.0f)
+        p.cubicTo(505.7f, 232.0f, 501.3f, 250.0f, 496.0f, 262.0f)
+        p.cubicTo(490.7f, 274.0f, 478.3f, 291.0f, 468.0f, 296.0f)
+        p.cubicTo(457.7f, 301.0f, 440.0f, 297.7f, 434.0f, 292.0f)
+        p.cubicTo(428.0f, 286.3f, 426.0f, 272.7f, 432.0f, 262.0f)
+        p.cubicTo(438.0f, 251.3f, 458.0f, 229.7f, 470.0f, 228.0f)
+        p.cubicTo(482.0f, 226.3f, 497.3f, 241.3f, 504.0f, 252.0f)
+        p.cubicTo(510.7f, 262.7f, 505.0f, 284.0f, 510.0f, 292.0f)
+        p.cubicTo(515.0f, 300.0f, 526.3f, 300.7f, 534.0f, 300.0f)
+        p.cubicTo(541.7f, 299.3f, 552.3f, 290.0f, 556.0f, 288.0f)
+        p.moveTo(634.0f, 224.0f)
+        p.cubicTo(630.0f, 221.2f, 618.7f, 208.0f, 610.0f, 207.0f)
+        p.cubicTo(601.3f, 206.0f, 587.3f, 211.8f, 582.0f, 218.0f)
+        p.cubicTo(576.7f, 224.2f, 574.0f, 237.0f, 578.0f, 244.0f)
+        p.cubicTo(582.0f, 251.0f, 597.0f, 254.7f, 606.0f, 260.0f)
+        p.cubicTo(615.0f, 265.3f, 627.7f, 269.7f, 632.0f, 276.0f)
+        p.cubicTo(636.3f, 282.3f, 636.7f, 292.7f, 632.0f, 298.0f)
+        p.cubicTo(627.3f, 303.3f, 613.7f, 308.7f, 604.0f, 308.0f)
+        p.cubicTo(594.3f, 307.3f, 579.0f, 296.3f, 574.0f, 294.0f)
+        p.moveTo(724.0f, 224.0f)
+        p.cubicTo(720.0f, 221.2f, 708.7f, 208.0f, 700.0f, 207.0f)
+        p.cubicTo(691.3f, 206.0f, 677.3f, 211.8f, 672.0f, 218.0f)
+        p.cubicTo(666.7f, 224.2f, 664.0f, 237.0f, 668.0f, 244.0f)
+        p.cubicTo(672.0f, 251.0f, 687.0f, 254.7f, 696.0f, 260.0f)
+        p.cubicTo(705.0f, 265.3f, 717.7f, 269.7f, 722.0f, 276.0f)
+        p.cubicTo(726.3f, 282.3f, 726.7f, 292.7f, 722.0f, 298.0f)
+        p.cubicTo(717.3f, 303.3f, 703.7f, 308.7f, 694.0f, 308.0f)
+        p.cubicTo(684.3f, 307.3f, 669.0f, 296.3f, 664.0f, 294.0f)
+        p.moveTo(823.0f, 106.0f)
+        p.cubicTo(820.7f, 105.2f, 813.7f, 102.0f, 809.0f, 101.0f)
+        p.cubicTo(804.3f, 100.0f, 799.5f, 99.5f, 795.0f, 100.0f)
+        p.cubicTo(790.5f, 100.5f, 786.3f, 102.0f, 782.0f, 104.0f)
+        p.cubicTo(777.7f, 106.0f, 773.0f, 108.8f, 769.0f, 112.0f)
+        p.cubicTo(765.0f, 115.2f, 761.5f, 118.7f, 758.0f, 123.0f)
+        p.cubicTo(754.5f, 127.3f, 750.8f, 132.5f, 748.0f, 138.0f)
+        p.cubicTo(745.2f, 143.5f, 743.0f, 149.7f, 741.0f, 156.0f)
+        p.cubicTo(739.0f, 162.3f, 737.2f, 169.2f, 736.0f, 176.0f)
+        p.cubicTo(734.8f, 182.8f, 734.2f, 190.2f, 734.0f, 197.0f)
+        p.cubicTo(733.8f, 203.8f, 734.2f, 210.3f, 735.0f, 217.0f)
+        p.cubicTo(735.8f, 223.7f, 737.3f, 230.5f, 739.0f, 237.0f)
+        p.cubicTo(740.7f, 243.5f, 742.5f, 250.2f, 745.0f, 256.0f)
+        p.cubicTo(747.5f, 261.8f, 750.7f, 267.2f, 754.0f, 272.0f)
+        p.cubicTo(757.3f, 276.8f, 761.2f, 281.3f, 765.0f, 285.0f)
+        p.cubicTo(768.8f, 288.7f, 772.7f, 291.7f, 777.0f, 294.0f)
+        p.cubicTo(781.3f, 296.3f, 786.3f, 298.0f, 791.0f, 299.0f)
+        p.cubicTo(795.7f, 300.0f, 800.5f, 300.5f, 805.0f, 300.0f)
+        p.cubicTo(809.5f, 299.5f, 813.7f, 298.0f, 818.0f, 296.0f)
+        p.cubicTo(822.3f, 294.0f, 827.0f, 291.2f, 831.0f, 288.0f)
+        p.cubicTo(835.0f, 284.8f, 838.5f, 281.3f, 842.0f, 277.0f)
+        p.cubicTo(845.5f, 272.7f, 849.2f, 267.5f, 852.0f, 262.0f)
+        p.cubicTo(854.8f, 256.5f, 857.0f, 250.3f, 859.0f, 244.0f)
+        p.cubicTo(861.0f, 237.7f, 862.8f, 230.8f, 864.0f, 224.0f)
+        p.cubicTo(865.2f, 217.2f, 865.8f, 209.8f, 866.0f, 203.0f)
+        p.cubicTo(866.2f, 196.2f, 865.8f, 189.7f, 865.0f, 183.0f)
+        p.cubicTo(864.2f, 176.3f, 862.7f, 169.5f, 861.0f, 163.0f)
+        p.cubicTo(859.3f, 156.5f, 857.8f, 149.3f, 855.0f, 144.0f)
+        p.cubicTo(852.2f, 138.7f, 848.0f, 134.2f, 844.0f, 131.0f)
+        p.cubicTo(840.0f, 127.8f, 835.3f, 126.2f, 831.0f, 125.0f)
+        p.cubicTo(826.7f, 123.8f, 822.0f, 123.7f, 818.0f, 124.0f)
+        p.cubicTo(814.0f, 124.3f, 810.5f, 125.3f, 807.0f, 127.0f)
+        p.cubicTo(803.5f, 128.7f, 798.7f, 132.8f, 797.0f, 134.0f)
+        p.moveTo(988.0f, 128.0f)
+        p.cubicTo(983.0f, 123.3f, 969.3f, 103.3f, 958.0f, 100.0f)
+        p.cubicTo(946.7f, 96.7f, 928.0f, 101.3f, 920.0f, 108.0f)
+        p.cubicTo(912.0f, 114.7f, 908.3f, 129.3f, 910.0f, 140.0f)
+        p.cubicTo(911.7f, 150.7f, 920.3f, 162.7f, 930.0f, 172.0f)
+        p.cubicTo(939.7f, 181.3f, 958.3f, 186.0f, 968.0f, 196.0f)
+        p.cubicTo(977.7f, 206.0f, 986.3f, 219.0f, 988.0f, 232.0f)
+        p.cubicTo(989.7f, 245.0f, 985.3f, 263.0f, 978.0f, 274.0f)
+        p.cubicTo(970.7f, 285.0f, 956.0f, 295.3f, 944.0f, 298.0f)
+        p.cubicTo(932.0f, 300.7f, 914.3f, 295.7f, 906.0f, 290.0f)
+        p.cubicTo(897.7f, 284.3f, 896.0f, 268.3f, 894.0f, 264.0f)
+        full.computeBounds(bounds, true)
+        measure = PathMeasure(full, false)
+        var sum = 0f
+        do { sum += measure.length } while (measure.nextContour())
+        total = sum
     }
 
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean = true
     override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean = true
 
-    private fun easeOut(x: Float): Float { val v = x.coerceIn(0f, 1f); val u = 1f - v; return 1f - u * u * u }
-    private fun easeInOut(x: Float): Float { val v = x.coerceIn(0f, 1f); return v * v * (3f - 2f * v) }
+    private fun ease(x: Float): Float { val v = x.coerceIn(0f, 1f); return (1f - Math.cos(Math.PI * v).toFloat()) / 2f }
 
     fun start() {
         requestFocus()
         android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3000
+            duration = 3600
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 t = it.animatedValue as Float
-                this@Splash.alpha = if (t > 0.86f) 1f - (t - 0.86f) / 0.14f else 1f
+                this@Splash.alpha = if (t > 0.88f) 1f - (t - 0.88f) / 0.12f else 1f
                 invalidate()
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -1020,28 +1133,24 @@ class Splash(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val a = easeOut(t / 0.28f)
-        val s = 0.92f + 0.08f * easeOut(t / 0.4f) + 0.03f * t
-        word.textSize = h * 0.075f
-        word.alpha = (255 * a).toInt()
-        val cy = h * 0.47f
+        // Writing runs from 8% to 74% of the time, slowing a little at the start and end like a pen.
+        val progress = ease(((t - 0.08f) / 0.66f))
+        var left = total * progress
+        part.reset()
+        measure.setPath(full, false)
+        do {
+            val len = measure.length
+            if (left <= 0f) break
+            measure.getSegment(0f, minOf(len, left), part, true)
+            left -= len
+        } while (measure.nextContour())
+        val sc = w * 0.36f / bounds.width()
         c.save()
-        c.scale(s, s, w / 2f, cy)
-        c.drawText("GlassOS", w / 2f, cy - (word.ascent() + word.descent()) / 2f, word)
+        c.translate(w / 2f - sc * bounds.centerX(), h * 0.5f - sc * bounds.centerY())
+        c.scale(sc, sc)
+        ink.strokeWidth = 24f
+        c.drawPath(part, ink)
         c.restore()
-        if (t > 0.22f) {
-            val ba = easeOut((t - 0.22f) / 0.1f)
-            val bw = w * 0.14f
-            val bh = dp(3f)
-            val top = cy + h * 0.11f
-            track.color = alphaOf(Color.WHITE, 0.22f * ba)
-            rect.set(w / 2f - bw / 2f, top, w / 2f + bw / 2f, top + bh)
-            c.drawRoundRect(rect, bh / 2f, bh / 2f, track)
-            val p = easeInOut((t - 0.25f) / 0.6f)
-            fillP.color = alphaOf(Color.WHITE, ba)
-            rect.set(w / 2f - bw / 2f, top, w / 2f - bw / 2f + bw * p, top + bh)
-            c.drawRoundRect(rect, bh / 2f, bh / 2f, fillP)
-        }
     }
 
     companion object {
