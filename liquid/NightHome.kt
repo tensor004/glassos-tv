@@ -341,6 +341,7 @@ class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: 
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG)
     private val m = Matrix()
+    private val shadow = Paint()
 
     init {
         isFocusable = true
@@ -377,6 +378,9 @@ class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: 
     override fun onDraw(c: Canvas) {
         val r = size * 0.23f
         rect.set(0f, 0f, size.toFloat(), size.toFloat())
+        // A soft shadow under a magnified icon, stronger the bigger it is.
+        val lift = ((scaleX - 1f) / 0.75f).coerceIn(0f, 1f)
+        if (lift > 0.02f) GlowCache.draw(c, rect.width(), rect.height(), r, dp(12f), Color.BLACK, 0.5f * lift, dp(7f), shadow)
         c.drawRoundRect(rect, r, r, fill)
         if (gear) Glyphs.draw(c, Glyph.GEAR, size / 2f, size / 2f, size * 0.46f, Color.WHITE, glyph)
         else if (art.shader != null) c.drawRoundRect(rect, r, r, art)
@@ -429,6 +433,14 @@ class NightButton(ctx: Context, private val dia: Int, private val glyphType: Gly
 
 internal class DockScroll(ctx: Context) : HorizontalScrollView(ctx) {
     var onScrolled: (() -> Unit)? = null
+
+    /** Icons are cut at the left and right edge of the dock but may rise above it when magnified. */
+    override fun dispatchDraw(c: Canvas) {
+        c.save()
+        c.clipRect(scrollX.toFloat(), -height.toFloat(), (scrollX + width).toFloat(), height.toFloat())
+        super.dispatchDraw(c)
+        c.restore()
+    }
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         onScrolled?.invoke()
@@ -729,6 +741,10 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             v.scaleY = scale[i]
             v.translationX = newCenter[i] + shift - origCenter[i]
         }
+        // The glass grows upward with the icons, and settles back when the dock loses focus.
+        val want = barH + (iconPx * 0.24f * magAmt).toInt()
+        val lp = bar.layoutParams
+        if (lp.height != want) { lp.height = want; bar.layoutParams = lp }
         focusedIcon?.let { placeTooltip(it) }
     }
 

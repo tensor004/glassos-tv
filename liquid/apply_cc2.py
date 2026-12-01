@@ -176,6 +176,17 @@ rep("    private var memButton: CcButton? = null\n", """    private var volButto
         a.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / a.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1).toFloat()
     } catch (e: Throwable) { 0f }
 
+    /** The TV's own backlight (Xiaomi: Settings.Global picture_backlight, 0 to 100), or -1 where there is none. */
+    private fun backlight(): Int = try { android.provider.Settings.Global.getInt(context.contentResolver, "picture_backlight", -1) } catch (e: Throwable) { -1 }
+
+    /** Writing it needs WRITE_SECURE_SETTINGS, which only adb can grant; without it the bar dims GlassOS only. */
+    private fun canSetBacklight(): Boolean = android.os.Build.VERSION.SDK_INT >= 23 && backlight() >= 0 &&
+        context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun setBacklight(p: Float) {
+        try { android.provider.Settings.Global.putInt(context.contentResolver, "picture_backlight", Math.round(p * 100)) } catch (e: Throwable) { }
+    }
+
     private fun volText(): String = Math.round(volLevel() * 100).toString()
 
     private fun volMax(): Int = try { audioMgr().getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) } catch (e: Throwable) { 15 }
@@ -272,16 +283,15 @@ rep("""            val ambient = tile(Glyph.SPARKLE, "Ambient Mode") { openStd(a
             })
             if (vol.isAttachedToWindow) regVol()
             val bright = slider(Glyph.SUN)
-            bright.progress = Dimmer.level(ctx)
+            val realLight = canSetBacklight()
+            if (realLight) Dimmer.set(ctx, 1f)
+            bright.progress = if (realLight) backlight() / 100f else Dimmer.level(ctx)
             bright.text = Math.round(bright.progress * 100).toString()
-            bright.onProgress = { p -> Dimmer.set(ctx, p); bright.text = Math.round(p * 100).toString() }
+            bright.onProgress = { p ->
+                if (realLight) setBacklight(p) else Dimmer.set(ctx, p)
+                bright.text = Math.round(p * 100).toString()
+            }
             addCentered(nightGrid(listOf(wifi, bt, mem, audio), listOf(vol, bright), listOf(fire, pads, gear, acc)))
-            addCentered(TextView(ctx).apply {
-                text = debugInfo()
-                textSize = 9f
-                setTextColor(0x99FFFFFF.toInt())
-                maxWidth = nightW
-            })
 """)
 
 open(path, "w", encoding="utf-8").write(s)
@@ -293,6 +303,7 @@ a = '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"
 if m.count(a) != 1:
     sys.exit("PATCH FAILED in AndroidManifest.xml: ACCESS_NETWORK_STATE line not found exactly once")
 m = m.replace(a, a + '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n'
+              '    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />\n'
               '    <uses-feature android:name="android.hardware.location" android:required="false" />\n'
               '    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n')
 open(mp, "w", encoding="utf-8").write(m)
