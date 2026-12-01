@@ -333,7 +333,8 @@ class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: 
             invalidate()
         }
 
-    private val focus = FocusAnim(this, 1.14f) { invalidate() }
+    private var ringA = 0f
+    private var ringAnim: android.animation.ValueAnimator? = null
     private val rect = RectF()
     private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -364,7 +365,12 @@ class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: 
 
     override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gained, direction, previous)
-        focus.set(gained)
+        ringAnim?.cancel()
+        ringAnim = android.animation.ValueAnimator.ofFloat(ringA, if (gained) 1f else 0f).apply {
+            duration = 220
+            addUpdateListener { ringA = it.animatedValue as Float; invalidate() }
+            start()
+        }
         onFocus?.invoke(gained)
     }
 
@@ -374,10 +380,10 @@ class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: 
         c.drawRoundRect(rect, r, r, fill)
         if (gear) Glyphs.draw(c, Glyph.GEAR, size / 2f, size / 2f, size * 0.46f, Color.WHITE, glyph)
         else if (art.shader != null) c.drawRoundRect(rect, r, r, art)
-        val f = focus.amount
+        val f = ringA
         if (f > 0f) {
-            ring.strokeWidth = dp(3.5f)
-            ring.color = alphaOf(Color.WHITE, f)
+            ring.strokeWidth = dp(2f)
+            ring.color = alphaOf(Color.WHITE, 0.45f * f)
             val h = ring.strokeWidth / 2f
             rect.set(h, h, size - h, size - h)
             c.drawRoundRect(rect, r - h, r - h, ring)
@@ -463,7 +469,11 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     private val clockLeft = (sw - sw / 2) / 2
     private val iconPx = (sh * 108 / 1080)
     private val gapPx = (sh * 20 / 1080)
-    private val padH = (sh * 34 / 1080)
+    private val padH = (sh * 60 / 1080)
+    /** Dock magnification as on macOS: the icon under the cursor grows to [magMax] times, its neighbours follow a cosine bell [magReach] icons wide. */
+    private val magMax = 1.75f
+    private val magReach = 2.6f
+    private val headroom = (iconPx * (magMax - 1f)).toInt() + sh * 10 / 1080
     private val barH = (sh * 144 / 1080)
     private val barMaxW = (sw * 75 / 100)
 
@@ -475,7 +485,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         glass.border = 0.12f
         glass.cacheStatic = true
         shadowAlpha = 0.22f
-        clipChildren = true
+        clipChildren = false
     }
     private val scroll = DockScroll(context).apply {
         isHorizontalScrollBarEnabled = false
@@ -508,6 +518,10 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     private var weather: String? = null
     private var lastFocus: DockIcon? = null
     private var focusedIcon: DockIcon? = null
+    private var magCursor = 0f
+    private var magAmt = 0f
+    private var cursorAnim: android.animation.ValueAnimator? = null
+    private var amtAnim: android.animation.ValueAnimator? = null
 
     init {
         clipChildren = false
@@ -523,10 +537,11 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         addView(clock, LayoutParams(clockW, clockH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = clockTop })
         addView(depth, LayoutParams(clockW, clockH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = clockTop })
 
-        row.setPadding(padH, 0, padH, 0)
+        row.setPadding(padH, headroom, padH, 0)
         scroll.addView(row, FrameLayout.LayoutParams(-2, -1))
         scroll.onScrolled = { focusedIcon?.let { placeTooltip(it) } }
-        bar.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        // Taller than the bar: the magnified icons rise above the glass.
+        bar.addView(scroll, FrameLayout.LayoutParams(-1, barH + headroom, Gravity.BOTTOM))
         addView(bar, LayoutParams(barMaxW, barH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = sh * 28 / 1080 })
 
         button.onClick = { home.openControlCenter() }
@@ -605,6 +620,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         val hadFocus = scroll.hasFocus()
         val keep = focusedIcon?.pkg
         row.removeAllViews()
+        cursorAnim?.cancel(); amtAnim?.cancel(); magAmt = 0f
         focusedIcon = null
         lastFocus = null
         val missing = ArrayList<Pair<DockIcon, String>>()
@@ -644,11 +660,76 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
                 focusedIcon = icon
                 lastFocus = icon
                 showTooltip(icon)
+                magnifyTo(row.indexOfChild(icon))
             } else if (focusedIcon === icon) {
                 focusedIcon = null
                 tooltip.visibility = View.INVISIBLE
+                // Focus moving to the next icon arrives in the same moment; only a real loss shrinks the dock.
+                main.post { if (focusedIcon == null) animateAmount(0f) }
             }
         }
+    }
+
+    private fun magnifyTo(index: Int) {
+        if (index < 0) return
+        cursorAnim?.cancel()
+        if (magAmt < 0.02f) { magCursor = index.toFloat(); animateAmount(1f); applyMag(); return }
+        animateAmount(1f)
+        cursorAnim = android.animation.ValueAnimator.ofFloat(magCursor, index.toFloat()).apply {
+            duration = 300
+            interpolator = android.view.animation.OvershootInterpolator(0.8f)
+            addUpdateListener { magCursor = it.animatedValue as Float; applyMag() }
+            start()
+        }
+    }
+
+    private fun animateAmount(to: Float) {
+        amtAnim?.cancel()
+        if (magAmt == to) return
+        amtAnim = android.animation.ValueAnimator.ofFloat(magAmt, to).apply {
+            duration = 260
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { magAmt = it.animatedValue as Float; applyMag() }
+            start()
+        }
+    }
+
+    /**
+     * Scales every icon by its distance from the cursor (a position between icons, so it glides) and slides the
+     * icons apart so the bigger ones do not overlap. The icon under the cursor stays where it was.
+     */
+    private fun applyMag() {
+        val n = row.childCount
+        if (n == 0) return
+        val scale = FloatArray(n)
+        for (i in 0 until n) {
+            val d = Math.abs(i - magCursor)
+            val w = if (d >= magReach) 0f else 0.5f * (1f + Math.cos(Math.PI * d / magReach).toFloat())
+            scale[i] = 1f + (magMax - 1f) * w * magAmt
+        }
+        val first = row.getChildAt(0)
+        val origCenter = FloatArray(n) { row.getChildAt(it).left + iconPx / 2f }
+        val newCenter = FloatArray(n)
+        var x = first.left.toFloat()
+        for (i in 0 until n) {
+            val wd = iconPx * scale[i]
+            newCenter[i] = x + wd / 2f
+            x += wd + gapPx
+        }
+        val c = magCursor.coerceIn(0f, (n - 1).toFloat())
+        val lo = c.toInt().coerceAtMost(n - 1)
+        val hi = (lo + 1).coerceAtMost(n - 1)
+        val t = c - lo
+        val shift = (origCenter[lo] + (origCenter[hi] - origCenter[lo]) * t) - (newCenter[lo] + (newCenter[hi] - newCenter[lo]) * t)
+        for (i in 0 until n) {
+            val v = row.getChildAt(i)
+            v.pivotX = v.width / 2f
+            v.pivotY = v.height.toFloat()
+            v.scaleX = scale[i]
+            v.scaleY = scale[i]
+            v.translationX = newCenter[i] + shift - origCenter[i]
+        }
+        focusedIcon?.let { placeTooltip(it) }
     }
 
     /** Apps whose art is a wide banner get their launcher icon instead, loaded off the main thread. */
