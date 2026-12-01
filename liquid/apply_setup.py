@@ -3,7 +3,7 @@
 
 Usage: python3 apply_setup.py <glassos source dir>
 - black screen, large white titles, white capsule buttons
-- steps: name, Hello <name>, profile picture (8 preset pictures), country, weather city, permissions (usage access and
+- steps: name, Hello <name>, profile picture (12 preset pictures), country, weather city, permissions (usage access and
   display over other apps), done
 - the Night Scene home is the default and the four drawn wallpapers are gone from the picker
 Every edit must match exactly once, so a changed source stops the build instead of being patched half way.
@@ -132,20 +132,24 @@ S.append(('''    private fun photoStep() {
         kb.downTo(go)
     }
 
-    /** Eight preset pictures (assets/night/avatar_1 to 8) in a round row; the choice is saved as the profile photo. */
+    /** Twelve preset pictures (assets/night/avatar_1 to 12) in a round row; the choice is saved as the profile photo. */
     private fun photoStep() {
         title.text = "Choose a picture"
         subtitle.text = "Pick one for your profile. You can change it later in Settings."
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
         val preview = AvatarPreview(context, dpi(120f))
         box.addView(preview, LinearLayout.LayoutParams(dpi(120f), dpi(120f)))
-        val grid = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
-        grid.setPadding(0, dpi(10f), 0, dpi(10f))
+        val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
+        grid.setPadding(0, dpi(6f), 0, dpi(6f))
+        val rows = (0 until 2).map {
+            LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
+                .also { r -> grid.addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(6f) }) }
+        }
         box.addView(grid, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(24f) })
         body.addView(box, LayoutParams(-1, -2, Gravity.CENTER))
-        val size = dpi(72f)
+        val size = dpi(66f)
         val choices = ArrayList<AvatarChoice>()
-        for (n in 1..8) {
+        for (n in 1..12) {
             val bmp = try {
                 context.assets.open("night/avatar_$n.png").use { android.graphics.BitmapFactory.decodeStream(it) }
             } catch (e: Throwable) { null } ?: continue
@@ -157,7 +161,7 @@ S.append(('''    private fun photoStep() {
                 choices.forEach { it.chosen = it === a }
                 preview.bitmap = bmp
             }
-            grid.addView(a, LinearLayout.LayoutParams(size, size).apply { leftMargin = dpi(6f); rightMargin = dpi(6f) })
+            rows[(n - 1) / 6].addView(a, LinearLayout.LayoutParams(size, size).apply { leftMargin = dpi(7f); rightMargin = dpi(7f) })
             choices.add(a)
         }
         val current = Profile.photoFile(context).takeIf { it.exists() && !photoCleared }
