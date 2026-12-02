@@ -502,6 +502,8 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     private val headroom = (iconPx * (magMax - 1f)).toInt() + sh * 10 / 1080
     private val barH = (sh * 144 / 1080)
     private val barMaxW = (sw * 75 / 100)
+    /** While icons are magnified the glass widens with them, up to nearly the full screen width. */
+    private val barWideW = (sw * 96 / 100)
 
     private val bar = GlassBox(context, sh * 44f / 1080f).apply {
         glass.tint = 0.04f
@@ -718,6 +720,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         if (loopOn) return
         loopOn = true
         lastNs = 0L
+        bar.glass.cacheStatic = false
         postOnAnimation(tick)
     }
 
@@ -742,6 +745,8 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             magCursor = cursorTarget; magAmt = amtTarget; cursorV = 0f; amtV = 0f
             applyMag()
             loopOn = false
+            bar.glass.cacheStatic = true
+            bar.invalidate()
         } else {
             applyMag()
             postOnAnimation(tick)
@@ -756,8 +761,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
      */
     private fun applyMag() {
         val n = row.childCount
-        val viewW = scroll.width.toFloat()
-        if (n == 0 || viewW <= 0f) return
+        if (n == 0 || scroll.width <= 0 || width <= 0) return
         if (scales.size != n) { scales = FloatArray(n); lefts = FloatArray(n) }
         val twoS2 = 2f * magSigma * magSigma
         val e0 = Math.exp(-(magReach * magReach / twoS2).toDouble()).toFloat()
@@ -771,6 +775,13 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         for (i in 0 until n) { lefts[i] = x; x += iconPx * scales[i] + gapPx }
         val contentL = l0 - padH
         val contentR = x - gapPx + padH
+        // The glass is as wide as the magnified icons need (macOS: the dock widens as icons grow), centred on screen.
+        val maxW = barMaxW + (barWideW - barMaxW) * magAmt
+        val bw = Math.min(contentR - contentL, maxW).toInt().coerceAtLeast(1)
+        val bl = (width - bw) / 2
+        if (bar.left != bl || bar.right != bl + bw) { bar.left = bl; bar.right = bl + bw }
+        if (scroll.left != 0 || scroll.right != bw) { scroll.left = 0; scroll.right = bw }
+        val viewW = bw.toFloat()
         val c = magCursor.coerceIn(0f, (n - 1).toFloat())
         val lo = c.toInt().coerceAtMost(n - 1)
         val hi = (lo + 1).coerceAtMost(n - 1)
@@ -794,10 +805,6 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             val a = ((d + iconPx * 0.1f) / fz).coerceIn(0f, 1f)
             v.alpha = a * a * (3f - 2f * a)
         }
-        // The glass grows upward with the icons and settles back when the dock loses focus (no layout pass).
-        val want = barH + (iconPx * 0.24f * magAmt).toInt()
-        val top = bar.bottom - want
-        if (bar.top != top) bar.top = top
         focusedIcon?.let { placeTooltip(it) }
     }
 
