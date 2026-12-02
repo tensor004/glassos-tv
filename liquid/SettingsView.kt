@@ -76,6 +76,86 @@ private class RoundThumb(ctx: Context, private val r: Float) : View(ctx) {
     }
 }
 
+/** A big picture tile for a scene: vivid photo, name along the bottom, tick when chosen, white ring when focused. */
+private class SceneTile(ctx: Context, val item: SItem, private val u: Float) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.medium; color = Color.WHITE; textSize = 26f * u }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+    private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private val m = android.graphics.Matrix()
+    private val tick = Path()
+    private var chosen = false
+    var bitmap: Bitmap? = null
+        set(v) {
+            field = v
+            paint.shader = v?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            invalidate()
+        }
+
+    init {
+        isFocusable = true
+        isClickable = true
+        // A little more colour and contrast than the stored photo, so small tiles read clearly.
+        val cm = android.graphics.ColorMatrix()
+        cm.setSaturation(1.3f)
+        val k = 1.12f
+        val ct = android.graphics.ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, -18f, 0f, k, 0f, 0f, -18f, 0f, 0f, k, 0f, -18f, 0f, 0f, 0f, 1f, 0f))
+        cm.postConcat(ct)
+        paint.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+        setOnClickListener { item.action() }
+        refresh()
+    }
+
+    fun refresh() { chosen = item.check?.invoke() == true; invalidate() }
+
+    override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
+        super.onFocusChanged(gained, direction, previous)
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val r = 22f * u
+        val pad = 5f * u
+        rect.set(pad, pad, w - pad, h - pad)
+        val b = bitmap
+        if (b == null) {
+            fillP.color = 0x22FFFFFF
+            c.drawRoundRect(rect, r, r, fillP)
+        } else {
+            val s = Math.max(rect.width() / b.width, rect.height() / b.height)
+            m.setScale(s, s)
+            m.postTranslate(rect.left + (rect.width() - b.width * s) / 2f, rect.top + (rect.height() - b.height * s) / 2f)
+            (paint.shader as BitmapShader).setLocalMatrix(m)
+            c.drawRoundRect(rect, r, r, paint)
+        }
+        // Name on a soft shade along the bottom.
+        c.save()
+        val path = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+        c.clipPath(path)
+        shade.shader = android.graphics.LinearGradient(0f, h - 78f * u, 0f, h, 0x00000000, 0xB8000000.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(rect.left, h - 78f * u, rect.right, rect.bottom, shade)
+        c.restore()
+        c.drawText(item.title, rect.left + 20f * u, rect.bottom - 18f * u, text)
+        if (chosen) {
+            val d = 38f * u
+            val cx = rect.right - 14f * u - d / 2f; val cy = rect.top + 14f * u + d / 2f
+            fillP.color = 0xFF30D158.toInt()
+            c.drawCircle(cx, cy, d / 2f, fillP)
+            ring.strokeWidth = 4.5f * u; ring.strokeCap = Paint.Cap.ROUND; ring.strokeJoin = Paint.Join.ROUND
+            tick.reset()
+            tick.moveTo(cx - d * 0.24f, cy + d * 0.01f); tick.lineTo(cx - d * 0.05f, cy + d * 0.19f); tick.lineTo(cx + d * 0.26f, cy - d * 0.17f)
+            c.drawPath(tick, ring)
+        }
+        if (isFocused) {
+            ring.strokeWidth = 5f * u
+            c.drawRoundRect(rect, r, r, ring)
+        }
+    }
+}
+
 /** The tick circle on the right of a choice row. */
 private class Mark(ctx: Context) : View(ctx) {
     var on = false
@@ -404,7 +484,8 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
     }
 
-    private fun refreshRows() { rows.forEach { it.refresh() } }
+    private val tiles = ArrayList<SceneTile>()
+    private fun refreshRows() { rows.forEach { it.refresh() }; tiles.forEach { it.refresh() } }
 
     /** Shows the options of [i] on the right (keeps focus where it is). */
     private fun select(i: Int) {
@@ -422,7 +503,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         scroll.scrollTo(0, 0)
         if (i == names.lastIndex) { buildAbout(); return }
         var first = true
-        val thumbRows = ArrayList<SRow>()
+        tiles.clear()
         for (s in sections(i)) {
             if (s.label != null) {
                 val l = TextView(context).apply {
@@ -436,13 +517,27 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
                 list.addView(l, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (first) 0 else px(34f) })
             }
             first = false
+            val pics = ArrayList<SItem>()
             for (it in s.items) {
+                if (it.thumb != null) { pics.add(it); continue }
                 val r = SRow(context, it, u) { }
                 r.id = View.generateViewId()
-                val h = if (it.sub != null) px(114f) else if (it.thumb != null) px(108f) else px(78f)
+                val h = if (it.sub != null) px(114f) else px(78f)
                 list.addView(r, LinearLayout.LayoutParams(-1, h).apply { bottomMargin = px(10f) })
                 rows.add(r)
-                if (it.thumb != null) thumbRows.add(r)
+            }
+            // Pictures: big tiles, three across.
+            var lineBox: LinearLayout? = null
+            for ((k, it) in pics.withIndex()) {
+                if (k % 3 == 0) {
+                    lineBox = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    list.addView(lineBox, LinearLayout.LayoutParams(-1, px(196f)).apply { bottomMargin = px(16f) })
+                }
+                val t = SceneTile(context, it, u)
+                t.id = View.generateViewId()
+                lineBox!!.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (k % 3 != 0) leftMargin = px(16f) })
+                tiles.add(t)
+                if (k % 3 == 0) t.nextFocusLeftId = cats[i].id
             }
             if (s.note != null) {
                 val n = TextView(context).apply {
@@ -460,7 +555,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         if (me.id == View.NO_ID) me.id = View.generateViewId()
         for (r in rows) r.nextFocusLeftId = me.id
         for (c in cats) c.nextFocusRightId = rows.firstOrNull()?.id ?: View.NO_ID
-        loadThumbs(thumbRows)
+        loadThumbs(tiles)
     }
 
     private fun buildAbout() {
@@ -491,14 +586,14 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         for (c in cats) c.nextFocusRightId = View.NO_ID
     }
 
-    private fun loadThumbs(rs: List<SRow>) {
+    private fun loadThumbs(rs: List<SceneTile>) {
         if (rs.isEmpty()) return
         val token = thumbToken
-        val tw = px(150f); val th = px(84f)
+        val tw = px(520f); val th = px(294f)
         Thread {
             for (r in rs) {
-                val b = try { WallpaperStore.thumb(context, r.item.thumb!!, tw * 2, th * 2) } catch (e: Throwable) { null }
-                post { if (token == thumbToken) r.setThumb(b) }
+                val b = try { WallpaperStore.thumb(context, r.item.thumb!!, tw, th) } catch (e: Throwable) { null }
+                post { if (token == thumbToken) r.bitmap = b }
             }
         }.apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
     }
