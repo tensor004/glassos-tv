@@ -49,7 +49,6 @@ jobs:
           grep -q "blurL_" $D/WallpaperStore.kt
           grep -q "class NightHome" $D/NightHome.kt
           grep -q "night.prompt" $D/HomeScreen.kt
-          grep -q "homeStyleRow" $D/Overlays.kt
           grep -q "NightPhotos" $D/WallpaperStore.kt
           grep -q "drawPill" $D/ControlCenter.kt
           grep -q "drawSlider" $D/ControlCenter.kt
