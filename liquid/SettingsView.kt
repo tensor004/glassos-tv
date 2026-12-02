@@ -20,6 +20,21 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
+/** The blurred scene of the home, darkened, as the settings background (black when there is none yet). */
+private class BackdropFill : android.graphics.drawable.Drawable() {
+    private val p = Paint(Paint.FILTER_BITMAP_FLAG)
+    override fun draw(c: Canvas) {
+        c.drawColor(Color.BLACK)
+        val b = Backdrop.a.bmp
+        if (b != null) c.drawBitmap(b, Backdrop.a.m, p)
+        c.drawColor(0x8C000000.toInt())
+    }
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}
+
 /** One line in the settings list. [value] is the text on the right, [check] draws a selection mark instead. */
 internal class SItem(
     val title: String,
@@ -106,9 +121,9 @@ private class SRow(ctx: Context, val item: SItem, private val u: Float, private 
         isClickable = true
         setPadding((32 * u).toInt(), 0, (32 * u).toInt(), 0)
         if (item.thumb != null) {
-            val t = RoundThumb(ctx, 10f * u)
+            val t = RoundThumb(ctx, 12f * u)
             thumb = t
-            addView(t, LayoutParams((92 * u).toInt(), (52 * u).toInt()).apply { rightMargin = (24 * u).toInt() })
+            addView(t, LayoutParams((150 * u).toInt(), (84 * u).toInt()).apply { rightMargin = (26 * u).toInt() })
         }
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * u)
@@ -153,7 +168,7 @@ private class SRow(ctx: Context, val item: SItem, private val u: Float, private 
             subView.setTextColor(0xFF5A5E68.toInt())
             valueView.setTextColor(0xFF50545E.toInt())
         } else {
-            bg.setColor(0x24FFFFFF)
+            bg.setColor(0x26FFFFFF)
             titleView.setTextColor(0xFFFFFFFF.toInt())
             subView.setTextColor(0xB3FFFFFF.toInt())
             valueView.setTextColor(0xB3FFFFFF.toInt())
@@ -164,7 +179,6 @@ private class SRow(ctx: Context, val item: SItem, private val u: Float, private 
     override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gained, direction, previous)
         paint(gained)
-        animate().scaleX(if (gained) 1.015f else 1f).scaleY(if (gained) 1.015f else 1f).setDuration(120).start()
         if (gained) onFocus(this)
     }
 
@@ -253,14 +267,14 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
     private var resumeKey: String? = null
     private var thumbToken = 0
 
-    private val names = listOf("Appearance and scenes", "Weather and location", "Apps", "People", "Top Shelf", "Home and system", "Advanced", "About")
-    private val glyphs = listOf(Glyph.SPARKLE, Glyph.SUN, Glyph.TOGGLES, Glyph.PEOPLE, Glyph.PLAY, Glyph.GEAR, Glyph.SHIELD, Glyph.NOTE)
+    private val names = listOf("Appearance and scenes", "Weather and location", "Apps", "People", "Home and system", "Advanced", "About")
+    private val glyphs = listOf(Glyph.SPARKLE, Glyph.SUN, Glyph.TOGGLES, Glyph.PEOPLE, Glyph.GEAR, Glyph.SHIELD, Glyph.NOTE)
 
     init {
         visibility = View.GONE
         setBackgroundColor(0xFF000000.toInt())
-        // A soft dark gradient behind everything.
-        panel.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF0B0B10.toInt(), 0xFF15131B.toInt(), 0xFF0A0A0D.toInt()))
+        // The blurred scene behind everything, darkened; the options sit on glass above it.
+        panel.background = BackdropFill()
         addView(panel, LayoutParams(-1, -1))
 
         val title = TextView(context).apply {
@@ -288,8 +302,16 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
 
         list.setPadding(0, 0, 0, px(40f))
         scroll.addView(list, ViewGroup.LayoutParams(-1, -2))
-        panel.addView(scroll, LayoutParams(px(1060f), -1).apply { leftMargin = px(740f); topMargin = px(170f); bottomMargin = px(112f) })
-        scroll.setPadding(px(12f), 0, px(8f), 0)
+        val glassPanel = GlassBox(context, 40f * u).apply {
+            glass.tint = 0.08f
+            glass.dark = 0.34f
+            glass.sheen = 0.08f
+            shadowAlpha = 0.45f
+            clipChildren = true
+        }
+        glassPanel.addView(scroll, LayoutParams(-1, -1).apply { topMargin = px(22f); bottomMargin = px(22f) })
+        scroll.setPadding(px(26f), 0, px(26f), 0)
+        panel.addView(glassPanel, LayoutParams(px(1130f), -1).apply { leftMargin = px(700f); topMargin = px(168f); bottomMargin = px(112f) })
 
         val hint = TextView(context).apply {
             text = "Up and down to browse, OK to change, Back to close"
@@ -349,34 +371,18 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
                     SItem("Profile photo", value = { "›" }, action = step("Profile photo", SetupView.Step.PHOTO))
                 ))
             )
-            4 -> listOf(
-                SSection("SOURCE", listOf(
-                    SItem("Top Shelf", value = { HeroRepo.sourceLabel(prefs.topShelf) }) {
-                        val ids = HeroRepo.SOURCES.map { it.first }
-                        act.setTopShelf(ids[(ids.indexOf(prefs.topShelf) + 1) % ids.size])
-                        refreshRows()
-                    },
-                    SItem("TMDB API key", value = {
-                        when {
-                            prefs.tmdbKey.isNotEmpty() -> "Your key"
-                            BuildConfig.TMDB_API_KEY.isNotEmpty() -> "Built in"
-                            else -> "Not set"
-                        }
-                    }, action = step("TMDB API key", SetupView.Step.TMDB_KEY))
-                ), note = "Top Shelf is shown by the Classic look.")
-            )
-            5 -> {
+            4 -> {
                 val home = ArrayList<SItem>()
                 home.add(SItem("Replace $plat home", value = { onOff(prefs.replaceHome) }) { act.setReplaceHome(!prefs.replaceHome); refreshRows() })
                 if (!Platform.isFireTv(context)) home.add(SItem("Home screen", value = { if (Platform.isDefaultHome(context)) "GlassOS" else "Not GlassOS" }, action = step("Home screen", SetupView.Step.HOME)))
                 val system = ArrayList<SItem>()
                 system.add(SItem("$plat settings", value = { "›" }) { close { act.openFireSettings() } })
                 if (Platform.stockHome(context) != null) system.add(SItem("$plat home", value = { "›" }) { close { act.openAmazonHome() } })
-                system.add(SItem("Permissions", value = { "${Grants.ALL.count { it.isGranted(context) }} of ${Grants.ALL.size}" }, action = step("Permissions", SetupView.Step.PERMISSIONS)))
+                system.add(SItem("Permissions", value = { "${Grants.ALL.take(2).count { it.isGranted(context) }} of 2" }, action = step("Permissions", SetupView.Step.PERMISSIONS)))
                 system.add(SItem("Focus sounds", value = { onOff(prefs.sound) }) { prefs.sound = !prefs.sound; refreshRows() })
                 listOf(SSection("HOME", home), SSection("SYSTEM", system))
             }
-            6 -> listOf(
+            5 -> listOf(
                 SSection("SETUP", listOf(
                     SItem("Run setup again", value = { "›" }) { remember("Run setup again"); act.openSetup() }
                 )),
@@ -384,9 +390,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
                     SItem("Prepare to uninstall", value = { "›" }) { prepareUninstall() }
                 ), note = "Releases GlassOS as a device admin so Android lets you uninstall it, and brings back the $plat home.")
             )
-            else -> listOf(
-                SSection(null, listOf(SItem("About GlassOS", value = { "›" }, action = step("About GlassOS", SetupView.Step.ABOUT))))
-            )
+            else -> emptyList()
         }
     }
 
@@ -407,7 +411,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         if (i == current) return
         current = i
         for ((k, c) in cats.withIndex()) c.chosen = k == i
-        header.text = names[i]
+        header.text = if (i == names.lastIndex) "About glassOS" else names[i]
         build(i)
     }
 
@@ -416,6 +420,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         rows.clear()
         thumbToken++
         scroll.scrollTo(0, 0)
+        if (i == names.lastIndex) { buildAbout(); return }
         var first = true
         val thumbRows = ArrayList<SRow>()
         for (s in sections(i)) {
@@ -434,7 +439,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
             for (it in s.items) {
                 val r = SRow(context, it, u) { }
                 r.id = View.generateViewId()
-                val h = if (it.sub != null) px(114f) else if (it.thumb != null) px(80f) else px(78f)
+                val h = if (it.sub != null) px(114f) else if (it.thumb != null) px(108f) else px(78f)
                 list.addView(r, LinearLayout.LayoutParams(-1, h).apply { bottomMargin = px(10f) })
                 rows.add(r)
                 if (it.thumb != null) thumbRows.add(r)
@@ -458,10 +463,38 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         loadThumbs(thumbRows)
     }
 
+    private fun buildAbout() {
+        val paras = listOf(
+            "This UI was born out of a simple idea: to eliminate intrusive ads and replace a sluggish, frustrating experience with something better.",
+            "Introducing a refreshed interface featuring an ad-free experience, fluid animations, and a beautifully refined design inspired by the elegance of tvOS and macOS.",
+            "No ads. No unnecessary lag. Just a smoother, more beautiful experience."
+        )
+        for (t in paras) {
+            val v = TextView(context).apply {
+                text = t
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * u)
+                typeface = Fonts.regular
+                setTextColor(0xEBFFFFFF.toInt())
+                setLineSpacing(0f, 1.18f)
+                setPadding(px(30f), 0, px(30f), 0)
+            }
+            list.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(28f) })
+        }
+        val by = TextView(context).apply {
+            text = "Created by Tensor."
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * u)
+            typeface = Fonts.medium
+            setTextColor(Color.WHITE)
+            setPadding(px(30f), px(6f), 0, 0)
+        }
+        list.addView(by, LinearLayout.LayoutParams(-1, -2))
+        for (c in cats) c.nextFocusRightId = View.NO_ID
+    }
+
     private fun loadThumbs(rs: List<SRow>) {
         if (rs.isEmpty()) return
         val token = thumbToken
-        val tw = px(92f); val th = px(52f)
+        val tw = px(150f); val th = px(84f)
         Thread {
             for (r in rs) {
                 val b = try { WallpaperStore.thumb(context, r.item.thumb!!, tw * 2, th * 2) } catch (e: Throwable) { null }
