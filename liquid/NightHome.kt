@@ -676,7 +676,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         val n = order.size + 1
         val content = n * iconPx + (n - 1) * gapPx + 2 * padH
         val lp = bar.layoutParams
-        lp.width = minOf(content, barMaxW)
+        lp.width = minOf(content, barWideW)
         bar.layoutParams = lp
         if (missing.isNotEmpty()) loadIcons(order, missing)
         if (hadFocus) {
@@ -763,21 +763,23 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         val n = row.childCount
         if (n == 0 || scroll.width <= 0 || width <= 0) return
         if (scales.size != n) { scales = FloatArray(n); lefts = FloatArray(n) }
+        // When every icon does not fit the screen at rest, they all shrink a little (as the macOS dock does) instead of being cropped.
+        val full = n * iconPx + (n - 1) * gapPx
+        val fit = Math.min(1f, (barWideW - 2f * padH) / full)
         val twoS2 = 2f * magSigma * magSigma
         val e0 = Math.exp(-(magReach * magReach / twoS2).toDouble()).toFloat()
         for (i in 0 until n) {
             val d = Math.abs(i - magCursor)
             val g = if (d >= magReach) 0f else ((Math.exp(-(d * d / twoS2).toDouble()).toFloat() - e0) / (1f - e0))
-            scales[i] = 1f + (magMax - 1f) * g * magAmt
+            scales[i] = fit * (1f + (magMax - 1f) * g * magAmt)
         }
         val l0 = row.getChildAt(0).left.toFloat()
         var x = l0
-        for (i in 0 until n) { lefts[i] = x; x += iconPx * scales[i] + gapPx }
+        for (i in 0 until n) { lefts[i] = x; x += iconPx * scales[i] + gapPx * fit }
         val contentL = l0 - padH
-        val contentR = x - gapPx + padH
+        val contentR = x - gapPx * fit + padH
         // The glass is as wide as the magnified icons need (macOS: the dock widens as icons grow), centred on screen.
-        val maxW = barMaxW + (barWideW - barMaxW) * magAmt
-        val bw = Math.min(contentR - contentL, maxW).toInt().coerceAtLeast(1)
+        val bw = Math.min(contentR - contentL, barWideW.toFloat()).toInt().coerceAtLeast(1)
         val bl = (width - bw) / 2
         if (bar.left != bl || bar.right != bl + bw) { bar.left = bl; bar.right = bl + bw }
         if (scroll.left != 0 || scroll.right != bw) { scroll.left = 0; scroll.right = bw }
