@@ -35,6 +35,9 @@ jobs:
           python3 /tmp/liquid/apply_cc.py .
           python3 /tmp/liquid/apply_cc2.py .
           python3 /tmp/liquid/apply_setup.py .
+          cp /tmp/liquid/SettingsView.kt $D/SettingsView.kt
+          python3 /tmp/liquid/apply_settings.py .
+          grep -q "Home settings" $D/SettingsView.kt
           mkdir -p app/src/main/assets/night
           cp /tmp/liquid/*.jpg app/src/main/assets/night/
           cp /tmp/liquid/*.png app/src/main/assets/night/
