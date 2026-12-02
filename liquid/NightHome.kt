@@ -324,6 +324,45 @@ class WxIcon(ctx: Context, private val px: Int) : View(ctx) {
 }
 
 /** A square app icon in the dock: rounded, a white ring and a small spring when focused. */
+/** What the genie animation needs to know across screens: the app that was opened from the dock. */
+internal object Genie { @Volatile var pending: String? = null }
+
+/**
+ * The macOS genie effect: a window-sized card is drawn as a mesh that is pinched into the dock icon at one end and full
+ * screen at the other. [p] = 0 is folded into the icon, 1 is the whole screen; rows near the top lead, so the sides curve.
+ */
+internal class GenieView(ctx: Context, private val card: Bitmap, var rect: RectF) : View(ctx) {
+    var p = 0f
+        set(v) { field = v; invalidate() }
+    private val cols = 10
+    private val rows = 28
+    private val verts = FloatArray((cols + 1) * (rows + 1) * 2)
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    private fun ease(x: Float): Float { val v = x.coerceIn(0f, 1f); return v * v * (3f - 2f * v) }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || p <= 0.001f) return
+        val k = 0.7f
+        val iw = Math.max(rect.width(), 4f)
+        val icx = rect.centerX(); val icy = rect.centerY()
+        var i = 0
+        for (r in 0..rows) {
+            val v = r / rows.toFloat()
+            val e = ease(p * (1f + k) - v * k)
+            val y = icy + (h * v - icy) * e
+            val cx = icx + (w / 2f - icx) * e
+            val ww = iw + (w - iw) * e
+            for (q in 0..cols) {
+                verts[i++] = cx + (q / cols.toFloat() - 0.5f) * ww
+                verts[i++] = y
+            }
+        }
+        c.drawBitmapMesh(card, cols, rows, verts, 0, null, 0, paint)
+    }
+}
+
 class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: String?, private val gear: Boolean = false) : View(ctx) {
     var onClick: (() -> Unit)? = null
     var onFocus: ((Boolean) -> Unit)? = null
@@ -637,7 +676,99 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == View.VISIBLE && active) { updateTime(); refreshWeather(false) }
+        if (visibility == View.VISIBLE && active) {
+            updateTime(); refreshWeather(false)
+            if (Genie.pending != null) postDelayed({ genieClose() }, 60)
+        } else if (visibility != View.VISIBLE) {
+            dropGenie()
+        }
+    }
+
+    // ---------- Genie (open and close animation) ----------
+
+    private var genie: GenieView? = null
+    private var genieAnim: android.animation.ValueAnimator? = null
+    private val genieGiveUp = Runnable { if (genie != null) genieClose() }
+
+    private fun dropGenie() {
+        removeCallbacks(genieGiveUp)
+        genieAnim?.cancel(); genieAnim = null
+        genie?.let { removeView(it) }
+        genie = null
+    }
+
+    private fun iconRect(icon: View?): RectF {
+        if (icon == null || icon.width == 0) {
+            val w = sw * 0.04f
+            return RectF(sw / 2f - w, sh - sh * 0.06f, sw / 2f + w, sh - sh * 0.03f)
+        }
+        val a = IntArray(2); val b = IntArray(2)
+        icon.getLocationInWindow(a); getLocationInWindow(b)
+        val l = (a[0] - b[0]).toFloat(); val t = (a[1] - b[1]).toFloat()
+        return RectF(l, t, l + icon.width * icon.scaleX, t + icon.height * icon.scaleY)
+    }
+
+    private fun cardFor(icon: Bitmap?): Bitmap {
+        val w = sw / 4; val h = sh / 4
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val r = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF202228.toInt(), 0xFF0E0F12.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(r, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = 0x33FFFFFF
+        c.drawRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, p)
+        if (icon != null) {
+            val s = h * 0.34f
+            c.drawBitmap(icon, null, RectF((w - s) / 2f, (h - s) / 2f, (w + s) / 2f, (h + s) / 2f), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        return b
+    }
+
+    private fun playGenie(from: Float, to: Float, ms: Long, interp: android.view.animation.Interpolator, end: () -> Unit) {
+        val v = genie ?: return
+        genieAnim?.cancel()
+        genieAnim = android.animation.ValueAnimator.ofFloat(from, to).apply {
+            duration = ms
+            interpolator = interp
+            addUpdateListener { v.p = it.animatedValue as Float }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end() }
+            })
+            start()
+        }
+    }
+
+    /** Opening: a card folded into the dock icon unfolds to the full screen, then the app starts underneath. */
+    private fun genieLaunch(icon: DockIcon, pkg: String) {
+        if (genie != null) return
+        val v = GenieView(context, cardFor(icon.bitmap), iconRect(icon))
+        v.p = 0f
+        genie = v
+        addView(v, LayoutParams(-1, -1))
+        Genie.pending = pkg
+        playGenie(0f, 1f, 460, android.view.animation.DecelerateInterpolator(1.4f)) {
+            home.launch(pkg, null)
+            postDelayed(genieGiveUp, 2600)
+        }
+    }
+
+    /** Closing: back on the home screen, the card folds into the icon of the app that was just left. */
+    private fun genieClose() {
+        val pkg = Genie.pending
+        Genie.pending = null
+        removeCallbacks(genieGiveUp)
+        val icon = (0 until row.childCount).map { row.getChildAt(it) as DockIcon }.firstOrNull { it.pkg == pkg }
+        val v = genie ?: GenieView(context, cardFor(icon?.bitmap), iconRect(icon)).also {
+            genie = it
+            addView(it, LayoutParams(-1, -1))
+        }
+        v.rect = iconRect(icon)
+        v.p = 1f
+        playGenie(v.p, 0f, 440, android.view.animation.AccelerateDecelerateInterpolator()) { dropGenie() }
     }
 
     // ---------- Dock ----------
@@ -665,7 +796,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         for (e in order) {
             val icon = DockIcon(context, iconPx, e.label, e.pkg)
             missing.add(icon to e.pkg)
-            icon.onClick = { home.launch(e.pkg, icon) }
+            icon.onClick = { genieLaunch(icon, e.pkg) }
             wire(icon)
             addIcon(icon)
         }
