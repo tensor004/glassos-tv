@@ -1054,6 +1054,12 @@ class Splash(ctx: Context) : View(ctx) {
     private val measure: PathMeasure
     private val total: Float
     private var t = 0f
+    private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 40f; color = Color.WHITE
+    }
+    private val through = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN) }
+    /** The supplied lettering (white on transparent), placed at its position in the traced path's coordinates. */
+    private val logo: Bitmap? = try { ctx.assets.open("night/glass_logo.png").use { android.graphics.BitmapFactory.decodeStream(it) } } catch (e: Throwable) { null }
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -1452,7 +1458,16 @@ class Splash(ctx: Context) : View(ctx) {
         c.translate(w / 2f - sc * bounds.centerX(), h * 0.5f - sc * bounds.centerY())
         c.scale(sc, sc)
         ink.strokeWidth = 27f
-        c.drawPath(part, ink)
+        val lg = logo
+        if (lg == null) {
+            c.drawPath(part, ink)
+        } else {
+            // The pen path only decides what has been written so far; the letters themselves are the original artwork.
+            val n = c.saveLayer(-200f, -200f, 1700f, 1100f, null)
+            c.drawPath(part, mask)
+            c.drawBitmap(lg, 150f, 170f, through)
+            c.restoreToCount(n)
+        }
         c.restore()
     }
 
