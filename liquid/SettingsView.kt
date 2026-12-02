@@ -187,7 +187,7 @@ private class SCat(ctx: Context, val name: String, private val glyph: Glyph, pri
     }
     var focused = false
         private set
-    var selected = false
+    var chosen = false
         set(v) { field = v; paint() }
     private val bg = GradientDrawable().apply { cornerRadius = 34f * u }
 
@@ -211,7 +211,7 @@ private class SCat(ctx: Context, val name: String, private val glyph: Glyph, pri
         bg.setColor(if (focused) 0xFFFFFFFF.toInt() else Color.TRANSPARENT)
         label.setTextColor(when {
             focused -> 0xFF101218.toInt()
-            selected -> 0xFFFFFFFF.toInt()
+            chosen -> 0xFFFFFFFF.toInt()
             else -> 0xA6FFFFFF.toInt()
         })
         tile.invalidate()
@@ -406,7 +406,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
     private fun select(i: Int) {
         if (i == current) return
         current = i
-        for ((k, c) in cats.withIndex()) c.selected = k == i
+        for ((k, c) in cats.withIndex()) c.chosen = k == i
         header.text = names[i]
         build(i)
     }
