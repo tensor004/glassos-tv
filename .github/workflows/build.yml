@@ -39,6 +39,8 @@ jobs:
           cp /tmp/liquid/*.jpg app/src/main/assets/night/
           cp /tmp/liquid/*.png app/src/main/assets/night/
           cp -r /tmp/liquid/res/. app/src/main/res/
+          sed -i 's/android:label="GlassOS"/android:label="glassOS"/g' app/src/main/AndroidManifest.xml
+          grep -q 'android:label="glassOS"' app/src/main/AndroidManifest.xml
           grep -q "Sampler" $D/GlassPainter.kt
           grep -q "repeat(2) {" $D/Backdrop.kt
           grep -q "blurL_" $D/WallpaperStore.kt
