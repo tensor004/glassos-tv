@@ -783,6 +783,12 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         val bl = (width - bw) / 2
         if (bar.left != bl || bar.right != bl + bw) { bar.left = bl; bar.right = bl + bw }
         if (scroll.left != 0 || scroll.right != bw) { scroll.left = 0; scroll.right = bw }
+        // The glass is only as tall as the (shrunk) icons need; the icon row keeps its bottom line.
+        val pad = (barH - iconPx) / 2
+        val bh = (iconPx * fit).toInt() + 2 * pad
+        val sTop = bh - (barH + headroom)
+        if (bar.top != bar.bottom - bh) bar.top = bar.bottom - bh
+        if (scroll.top != sTop || scroll.bottom != bh) { scroll.top = sTop; scroll.bottom = bh }
         val viewW = bw.toFloat()
         val c = magCursor.coerceIn(0f, (n - 1).toFloat())
         val lo = c.toInt().coerceAtMost(n - 1)
