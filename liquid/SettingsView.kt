@@ -640,6 +640,13 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
             after?.invoke()
             return
         }
+        val fold = Genie.settingsFold
+        if (after == null && fold != null) {
+            visibility = View.GONE
+            act.onSettingsClosed()
+            fold()
+            return
+        }
         animate().alpha(0f).setDuration(180).withEndAction {
             visibility = View.GONE
             act.onSettingsClosed()

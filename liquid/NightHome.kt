@@ -325,7 +325,11 @@ class WxIcon(ctx: Context, private val px: Int) : View(ctx) {
 
 /** A square app icon in the dock: rounded, a white ring and a small spring when focused. */
 /** What the genie animation needs to know across screens: the app that was opened from the dock. */
-internal object Genie { @Volatile var pending: String? = null }
+internal object Genie {
+    @Volatile var pending: String? = null
+    /** Set while the Night home is on screen: folds the full-screen card back into the gear. */
+    @Volatile var settingsFold: (() -> Unit)? = null
+}
 
 /**
  * The macOS genie effect: a window-sized card is drawn as a mesh that is pinched into the dock icon at one end and full
@@ -709,7 +713,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     }
 
     private fun cardFor(icon: Bitmap?): Bitmap {
-        val w = sw / 6; val h = sh / 6
+        val w = sw; val h = sh
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -717,10 +721,10 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xFF202228.toInt(), 0xFF0E0F12.toInt(), Shader.TileMode.CLAMP)
         c.drawRect(r, p)
         p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = 0x33FFFFFF
-        c.drawRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = 0x33FFFFFF
+        c.drawRect(3f, 3f, w - 3f, h - 3f, p)
         if (icon != null) {
-            val s = h * 0.34f
+            val s = h * 0.22f
             c.drawBitmap(icon, null, RectF((w - s) / 2f, (h - s) / 2f, (w + s) / 2f, (h + s) / 2f), Paint(Paint.FILTER_BITMAP_FLAG))
         }
         return b
@@ -754,6 +758,46 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             home.launch(pkg, null)
             postDelayed(genieGiveUp, 2600)
         }
+    }
+
+    private fun gearCard(): Bitmap {
+        val b = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        Glyphs.draw(Canvas(b), Glyph.GEAR, 128f, 128f, 150f, 0xFFE8E8EC.toInt(), Paint(Paint.ANTI_ALIAS_FLAG))
+        return b
+    }
+
+    /** The gear in the dock opens Settings the same way: the card unfolds, Settings fades in over it. */
+    private fun genieSettings(gear: DockIcon) {
+        if (genie != null) return
+        val v = GenieView(context, cardFor(gearCard()), iconRect(gear))
+        v.p = 0f
+        genie = v
+        addView(v, LayoutParams(-1, -1))
+        playGenie(0f, 1f, 820, android.view.animation.PathInterpolator(0.4f, 0f, 0.15f, 1f)) {
+            home.openSettings()
+            postDelayed({ dropGenie() }, 320)
+        }
+    }
+
+    /** Settings closed: the card is full screen again, then folds back into the gear. */
+    private fun genieFoldSettings() {
+        dropGenie()
+        val gear = (0 until row.childCount).map { row.getChildAt(it) as DockIcon }.firstOrNull { it.pkg == null }
+        val v = GenieView(context, cardFor(gearCard()), iconRect(gear))
+        genie = v
+        addView(v, LayoutParams(-1, -1))
+        v.p = 1f
+        playGenie(1f, 0f, 740, android.view.animation.PathInterpolator(0.3f, 0f, 0.2f, 1f)) { dropGenie() }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        Genie.settingsFold = { genieFoldSettings() }
+    }
+
+    override fun onDetachedFromWindow() {
+        Genie.settingsFold = null
+        super.onDetachedFromWindow()
     }
 
     /** Closing: back on the home screen, the card folds into the icon of the app that was just left. */
@@ -801,7 +845,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             addIcon(icon)
         }
         val gear = DockIcon(context, iconPx, "Settings", null, gear = true)
-        gear.onClick = { home.openSettings() }
+        gear.onClick = { genieSettings(gear) }
         wire(gear)
         addIcon(gear)
         val n = order.size + 1
@@ -947,6 +991,14 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         focusedIcon?.let { placeTooltip(it) }
     }
 
+    private val iconQueue = java.util.ArrayDeque<Pair<DockIcon, Bitmap?>>()
+    private var draining = false
+    private fun drainIcons() {
+        var k = 0
+        while (k < 2) { val q = iconQueue.poll() ?: break; q.first.bitmap = q.second; k++ }
+        if (iconQueue.isNotEmpty()) postOnAnimation { drainIcons() } else draining = false
+    }
+
     /** The app's icon in its largest density (xxxhdpi), where the app has one; null falls back to the default icon. */
     private fun hiResIcon(pm: android.content.pm.PackageManager, pkg: String): android.graphics.drawable.Drawable? = try {
         val ai = pm.getApplicationInfo(pkg, 0)
@@ -968,7 +1020,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
                     d.draw(Canvas(bmp))
                     bmp
                 } catch (e: Throwable) { null }
-                main.post { icon.bitmap = b ?: byPkg[pkg]?.art }
+                main.post { iconQueue.add(icon to (b ?: byPkg[pkg]?.art)); if (!draining) { draining = true; postOnAnimation { drainIcons() } } }
             }
         }.apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
     }
@@ -1592,6 +1644,7 @@ class Splash(ctx: Context) : View(ctx) {
     private var doneLen = 0f
     private val delta = Path()
     private val outline = Path()
+    private val clipM = Matrix()
     private val copy = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC) }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -1623,7 +1676,9 @@ class Splash(ctx: Context) : View(ctx) {
         } while (measure.nextContour() && off < target)
         mask.getFillPath(delta, outline)
         rc.save()
-        rc.clipPath(outline.also { it.transform(Matrix().apply { setScale(sc, sc); postTranslate(-150f * sc, -170f * sc) }) })
+        clipM.setScale(sc, sc); clipM.postTranslate(-150f * sc, -170f * sc)
+        outline.transform(clipM)
+        rc.clipPath(outline)
         rc.drawBitmap(a, 0f, 0f, copy)
         rc.restore()
         doneLen = target
