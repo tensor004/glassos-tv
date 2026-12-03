@@ -947,15 +947,22 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         focusedIcon?.let { placeTooltip(it) }
     }
 
+    /** The app's icon in its largest density (xxxhdpi), where the app has one; null falls back to the default icon. */
+    private fun hiResIcon(pm: android.content.pm.PackageManager, pkg: String): android.graphics.drawable.Drawable? = try {
+        val ai = pm.getApplicationInfo(pkg, 0)
+        if (ai.icon == 0) null else pm.getResourcesForApplication(ai).getDrawableForDensity(ai.icon, 640, null)
+    } catch (e: Throwable) { null }
+
     /** Apps whose art is a wide banner get their launcher icon instead, loaded off the main thread. */
     private fun loadIcons(order: List<AppEntry>, missing: List<Pair<DockIcon, String>>) {
         val byPkg = order.associateBy { it.pkg }
         val pm = context.packageManager
-        val px = iconPx
+        // Twice the shown size, so the icon is still sharp when the dock magnifies it (the 2:1 step down at rest is clean).
+        val px = iconPx * 2
         Thread {
             for ((icon, pkg) in missing) {
                 val b: Bitmap? = try {
-                    val d = pm.getApplicationIcon(pkg)
+                    val d = hiResIcon(pm, pkg) ?: pm.getApplicationIcon(pkg)
                     val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
                     d.setBounds(0, 0, px, px)
                     d.draw(Canvas(bmp))
