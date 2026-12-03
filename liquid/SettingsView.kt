@@ -559,30 +559,37 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
     }
 
     private fun buildAbout() {
-        val paras = listOf(
-            "This UI was born out of a simple idea: to eliminate intrusive ads and replace a sluggish, frustrating experience with something better.",
-            "Introducing a refreshed interface featuring an ad-free experience, fluid animations, and a beautifully refined design inspired by the elegance of tvOS and macOS.",
-            "No ads. No unnecessary lag. Just a smoother, more beautiful experience."
-        )
-        for (t in paras) {
-            val v = TextView(context).apply {
-                text = t
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * u)
-                typeface = Fonts.regular
-                setTextColor(0xEBFFFFFF.toInt())
-                setLineSpacing(0f, 1.18f)
-                setPadding(px(30f), 0, px(30f), 0)
-            }
-            list.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(28f) })
+        fun body(t: CharSequence) = TextView(context).apply {
+            text = t
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 32f * u)
+            typeface = Fonts.regular
+            setTextColor(0xF2FFFFFF.toInt())
+            setLineSpacing(0f, 1.2f)
+            setPadding(px(30f), 0, px(30f), 0)
         }
-        val by = TextView(context).apply {
-            text = "Created by Tensor."
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * u)
-            typeface = Fonts.medium
-            setTextColor(Color.WHITE)
-            setPadding(px(30f), px(6f), 0, 0)
-        }
-        list.addView(by, LinearLayout.LayoutParams(-1, -2))
+        fun divider() = View(context).apply { setBackgroundColor(0x40FFFFFF) }
+        list.addView(body("This UI was born out of a simple idea: to eliminate intrusive ads and replace a sluggish, frustrating experience with something better."),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16f) })
+        list.addView(divider(), LinearLayout.LayoutParams(-1, px(2f).coerceAtLeast(1)).apply { leftMargin = px(30f); rightMargin = px(30f); topMargin = px(34f); bottomMargin = px(34f) })
+        list.addView(body("Introducing a refreshed interface featuring an ad-free experience, fluid animations, and a beautifully refined design inspired by the elegance of tvOS and macOS."))
+        val lead = "No ads. No unnecessary lag."
+        val closing = android.text.SpannableString("$lead Just a smoother, more beautiful experience.")
+        closing.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, lead.length, 0)
+        closing.setSpan(android.text.style.ForegroundColorSpan(Color.WHITE), 0, lead.length, 0)
+        list.addView(body(closing), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(34f) })
+        // Signature: a short rule, then "Created by Tensor."
+        val sig = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        sig.addView(divider(), LinearLayout.LayoutParams(px(90f), px(2f).coerceAtLeast(1)).apply { rightMargin = px(26f) })
+        val by = android.text.SpannableString("Created by Tensor.")
+        by.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 11, by.length, 0)
+        by.setSpan(android.text.style.ForegroundColorSpan(Color.WHITE), 11, by.length, 0)
+        sig.addView(TextView(context).apply {
+            text = by
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 32f * u)
+            typeface = Fonts.regular
+            setTextColor(0xE6FFFFFF.toInt())
+        })
+        list.addView(sig, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(40f); leftMargin = px(30f) })
         for (c in cats) c.nextFocusRightId = View.NO_ID
     }
 
