@@ -1569,11 +1569,11 @@ class Splash(ctx: Context) : View(ctx) {
     fun start() {
         requestFocus()
         android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3600
+            duration = 4400
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 t = it.animatedValue as Float
-                this@Splash.alpha = if (t > 0.88f) 1f - (t - 0.88f) / 0.12f else 1f
+                this@Splash.alpha = if (t > 0.9f) 1f - (t - 0.9f) / 0.1f else 1f
                 invalidate()
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -1583,11 +1583,66 @@ class Splash(ctx: Context) : View(ctx) {
         }
     }
 
+    // The written part is kept in a bitmap of its own that only grows: each frame adds the newly written piece of the
+    // lettering (the original artwork, clipped to a short stretch of the pen path) and the screen just draws the bitmap.
+    private var sc = 1f
+    private var reveal: Bitmap? = null
+    private var revealCanvas: Canvas? = null
+    private var art: Bitmap? = null
+    private var doneLen = 0f
+    private val delta = Path()
+    private val outline = Path()
+    private val copy = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC) }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (w <= 0) return
+        sc = w * 0.40f / bounds.width()
+        val lg = logo ?: return
+        val bw = Math.max(1, (lg.width * sc).toInt())
+        val bh = Math.max(1, (lg.height * sc).toInt())
+        art = Bitmap.createScaledBitmap(lg, bw, bh, true)
+        reveal = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { revealCanvas = Canvas(it) }
+        doneLen = 0f
+    }
+
+    /** Adds the stretch of pen path between what is already written and [target] to the revealed bitmap. */
+    private fun writeTo(target: Float) {
+        val rc = revealCanvas ?: return
+        val a = art ?: return
+        if (target <= doneLen) return
+        delta.reset()
+        measure.setPath(full, false)
+        var off = 0f
+        do {
+            val len = measure.length
+            val from = Math.max(doneLen - off, 0f)
+            val to = Math.min(len, target - off)
+            if (to > from) measure.getSegment(from, to, delta, true)
+            off += len
+        } while (measure.nextContour() && off < target)
+        mask.getFillPath(delta, outline)
+        rc.save()
+        rc.clipPath(outline.also { it.transform(Matrix().apply { setScale(sc, sc); postTranslate(-150f * sc, -170f * sc) }) })
+        rc.drawBitmap(a, 0f, 0f, copy)
+        rc.restore()
+        doneLen = target
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        // Writing runs from 8% to 74% of the time, slowing a little at the start and end like a pen.
-        val progress = ease(((t - 0.08f) / 0.66f))
+        // Writing runs from 6% to 80% of the time, slowing a little at the start and end like a pen.
+        val progress = ease(((t - 0.06f) / 0.74f))
+        val r = reveal
+        if (r != null) {
+            writeTo(total * progress)
+            val left = w / 2f + sc * (150f - bounds.centerX())
+            val top = h * 0.5f + sc * (170f - bounds.centerY())
+            c.drawBitmap(r, left, top, null)
+            return
+        }
+        // No artwork found: plain pen stroke.
         var left = total * progress
         part.reset()
         measure.setPath(full, false)
@@ -1597,21 +1652,10 @@ class Splash(ctx: Context) : View(ctx) {
             measure.getSegment(0f, minOf(len, left), part, true)
             left -= len
         } while (measure.nextContour())
-        val sc = w * 0.40f / bounds.width()
         c.save()
         c.translate(w / 2f - sc * bounds.centerX(), h * 0.5f - sc * bounds.centerY())
         c.scale(sc, sc)
-        ink.strokeWidth = 27f
-        val lg = logo
-        if (lg == null) {
-            c.drawPath(part, ink)
-        } else {
-            // The pen path only decides what has been written so far; the letters themselves are the original artwork.
-            val n = c.saveLayer(-200f, -200f, 1700f, 1100f, null)
-            c.drawPath(part, mask)
-            c.drawBitmap(lg, 150f, 170f, through)
-            c.restoreToCount(n)
-        }
+        c.drawPath(part, ink)
         c.restore()
     }
 
