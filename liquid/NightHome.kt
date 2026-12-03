@@ -335,7 +335,7 @@ internal class GenieView(ctx: Context, private val card: Bitmap, var rect: RectF
     var p = 0f
         set(v) { field = v; invalidate() }
     private val cols = 10
-    private val rows = 28
+    private val rows = 24
     private val verts = FloatArray((cols + 1) * (rows + 1) * 2)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
@@ -709,7 +709,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     }
 
     private fun cardFor(icon: Bitmap?): Bitmap {
-        val w = sw / 4; val h = sh / 4
+        val w = sw / 6; val h = sh / 6
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -750,7 +750,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         genie = v
         addView(v, LayoutParams(-1, -1))
         Genie.pending = pkg
-        playGenie(0f, 1f, 460, android.view.animation.DecelerateInterpolator(1.4f)) {
+        playGenie(0f, 1f, 820, android.view.animation.PathInterpolator(0.4f, 0f, 0.15f, 1f)) {
             home.launch(pkg, null)
             postDelayed(genieGiveUp, 2600)
         }
@@ -768,7 +768,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         }
         v.rect = iconRect(icon)
         v.p = 1f
-        playGenie(v.p, 0f, 440, android.view.animation.AccelerateDecelerateInterpolator()) { dropGenie() }
+        playGenie(v.p, 0f, 740, android.view.animation.PathInterpolator(0.3f, 0f, 0.2f, 1f)) { dropGenie() }
     }
 
     // ---------- Dock ----------
