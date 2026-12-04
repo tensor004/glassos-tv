@@ -458,6 +458,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
                 val system = ArrayList<SItem>()
                 system.add(SItem("$plat settings", value = { "›" }) { close { act.openFireSettings() } })
                 if (Platform.stockHome(context) != null) system.add(SItem("$plat home", value = { "›" }) { close { act.openAmazonHome() } })
+                system.add(SItem("TV home apps", sub = Platform.homePackages(context).joinToString(", ").ifEmpty { "None found" }) { })
                 system.add(SItem("Permissions", value = { "${Grants.ALL.take(2).count { it.isGranted(context) }} of 2" }, action = step("Permissions", SetupView.Step.PERMISSIONS)))
                 system.add(SItem("Focus sounds", value = { onOff(prefs.sound) }) { prefs.sound = !prefs.sound; refreshRows() })
                 listOf(SSection("HOME", home), SSection("SYSTEM", system))

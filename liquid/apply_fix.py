@@ -132,3 +132,44 @@ if s.count(a) != 1:
     print("PATCH FAILED in AndroidManifest.xml (boot permission line)"); sys.exit(1)
 open(p, "w").write(s.replace(a, a + '\n    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />'))
 print("Memory cleaning: applied")
+
+# --- Remote shortcut buttons (Xiaomi PatchWall): every system home app on the TV is covered, not only Google's ---
+patch("Platform.kt", """    fun stockHome(ctx: Context): String? =
+        if (isFireTv(ctx)) FIRE_HOME else ANDROID_TV_HOMES.firstOrNull { installed(ctx, it) }""", """    fun stockHome(ctx: Context): String? =
+        if (isFireTv(ctx)) FIRE_HOME else homePackages(ctx).firstOrNull()
+
+    /**
+     * The TV's own home apps: Google's launchers when installed, then every other system app that offers a Home screen
+     * (Xiaomi's PatchWall and the like). Apps the user installed are never in this list.
+     */
+    fun homePackages(ctx: Context): List<String> {
+        val out = ArrayList<String>()
+        for (p in ANDROID_TV_HOMES) if (installed(ctx, p)) out.add(p)
+        try {
+            for (ri in ctx.packageManager.queryIntentActivities(homeIntent(), 0)) {
+                val ai = ri.activityInfo
+                val pkg = ai.packageName
+                if (pkg == ctx.packageName || pkg == "android" || pkg in out) continue
+                if ((ai.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) continue
+                out.add(pkg)
+            }
+        } catch (e: Throwable) { }
+        return out
+    }""")
+patch("Platform.kt", ".filter { it.packageName != ctx.packageName && it.packageName in ANDROID_TV_HOMES }", ".filter { it.packageName != ctx.packageName && it.packageName in homePackages(ctx) }")
+patch("Platform.kt", "pkg != null && (if (isFireTv(ctx)) pkg == FIRE_HOME else pkg in ANDROID_TV_HOMES)", "pkg != null && (if (isFireTv(ctx)) pkg == FIRE_HOME else pkg in homePackages(ctx))")
+patch("HomeWatcher.kt", '(pkg in Platform.ANDROID_TV_HOMES && cls.endsWith("MainActivity"))', '(Platform.isStockHomePkg(this, pkg) && Regex("(?i)(main|home|launcher|patchwall)").containsMatchIn(cls))')
+p = root + "/app/src/main/AndroidManifest.xml"
+s = open(p).read()
+a = "    <application"
+if s.count(a) != 1:
+    print("PATCH FAILED in AndroidManifest.xml (application tag)"); sys.exit(1)
+open(p, "w").write(s.replace(a, '''    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
+''' + a))
+print("Home apps of the TV are covered: applied")
