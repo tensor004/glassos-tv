@@ -67,3 +67,17 @@ s = s.replace(x, "try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
 s = s.replace(y, "main.postDelayed(giveUp, if (Genie.pending != null) 1700L else APP_DRAW_MS)")
 open(p, "w").write(s)
 print("No-blink launch: applied")
+
+# --- The app never asks for location or media permission ---
+base = root + "/app/src/main/java/io/github/abhishekkaisar/glassos/"
+def patch(fname, old, new):
+    p = base + fname
+    s = open(p).read()
+    if s.count(old) != 1:
+        print("PATCH FAILED in %s: expected 1 match, found %d:\n%s" % (fname, s.count(old), old)); sys.exit(1)
+    open(p, "w").write(s.replace(old, new))
+patch("ControlCenter.kt", "        a.requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 8)\n", "        // (never asked: the Wi-Fi name stays \"Connected\" without the location permission)\n")
+patch("ControlCenter.kt", "        NightStyle.setAskedLocation(context)\n", "        if (true) return\n        NightStyle.setAskedLocation(context)\n")
+patch("Setup.kt", "        if (Build.VERSION.SDK_INT >= 23) a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 7)\n", "        // (never asked: media access is not needed)\n")
+patch("HomeScreen.kt", "        if (a != null && Build.VERSION.SDK_INT >= 23 && !prefs.askedStorage && !storageGranted()) {", "        if (false && a != null && Build.VERSION.SDK_INT >= 23 && !prefs.askedStorage && !storageGranted()) {")
+print("No location or media prompts: applied")
