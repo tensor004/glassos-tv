@@ -56,7 +56,6 @@ jobs:
           grep -q "drawSlider" $D/ControlCenter.kt
           grep -q "MacButton" $D/Setup.kt
           grep -q "Splash.show" $D/MainActivity.kt
-          grep -q "ACCESS_FINE_LOCATION" app/src/main/AndroidManifest.xml
           test "$(ls app/src/main/assets/night | wc -l)" -ge 10
 
       - name: Set up Java

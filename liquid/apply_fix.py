@@ -81,3 +81,12 @@ patch("ControlCenter.kt", "        NightStyle.setAskedLocation(context)\n", "   
 patch("Setup.kt", "        if (Build.VERSION.SDK_INT >= 23) a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 7)\n", "        // (never asked: media access is not needed)\n")
 patch("HomeScreen.kt", "            a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 7)\n        }\n        blockHome(true)", "            // (never asked: media access is not needed)\n        }\n        blockHome(true)")
 print("No location or media prompts: applied")
+
+# --- The location permission is gone from the manifest (it was only for the Wi-Fi name, which is no longer asked for) ---
+p = root + "/app/src/main/AndroidManifest.xml"
+lines = open(p).read().split("\n")
+keep = [l for l in lines if "ACCESS_FINE_LOCATION" not in l and "android.hardware.location" not in l]
+if len(lines) - len(keep) < 1:
+    print("PATCH FAILED in AndroidManifest.xml: no location lines found"); sys.exit(1)
+open(p, "w").write("\n".join(keep))
+print("Location permission removed from the manifest")
