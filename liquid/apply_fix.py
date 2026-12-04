@@ -90,3 +90,45 @@ if len(lines) - len(keep) < 1:
     print("PATCH FAILED in AndroidManifest.xml: no location lines found"); sys.exit(1)
 open(p, "w").write("\n".join(keep))
 print("Location permission removed from the manifest")
+
+# --- Memory pill: press OK to clear apps running in the background ---
+patch("ControlCenter.kt", 'val mem = tile(Glyph.MEMORY, "Memory") { memButton?.let { memInfo(it) } }', 'val mem = tile(Glyph.MEMORY, "Memory") { memButton?.let { cleanMemory(it) } }')
+patch("ControlCenter.kt", "    private fun btState(): String? = try {", '''    /**
+     * Stops the background processes of the apps you installed (not the ones that are on screen or playing, and not the
+     * TV's own system apps), then shows how much memory came free.
+     */
+    private fun cleanMemory(b: CcButton) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val before = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        b.sub = "Cleaning\\u2026"
+        val pm = context.packageManager
+        val self = context.packageName
+        Thread {
+            try {
+                for (ai in pm.getInstalledApplications(0)) {
+                    if (ai.packageName == self) continue
+                    val isSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (ai.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                    if (isSystem) continue
+                    try { am.killBackgroundProcesses(ai.packageName) } catch (e: Throwable) { }
+                }
+                Thread.sleep(900)
+            } catch (e: Throwable) { }
+            val after = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            val freed = Math.max(0L, (after.availMem - before.availMem) / (1024L * 1024L))
+            b.post {
+                b.sub = if (freed > 0) "Freed $freed MB" else "Already clean"
+                b.progress = 1f - after.availMem / after.totalMem.toFloat()
+                b.postDelayed({ memInfo(b) }, 3500)
+            }
+        }.apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
+    }
+
+    private fun btState(): String? = try {''')
+p = root + "/app/src/main/AndroidManifest.xml"
+s = open(p).read()
+a = '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
+if s.count(a) != 1:
+    print("PATCH FAILED in AndroidManifest.xml (boot permission line)"); sys.exit(1)
+open(p, "w").write(s.replace(a, a + '\n    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />'))
+print("Memory cleaning: applied")
