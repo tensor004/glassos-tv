@@ -348,7 +348,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
     private var thumbToken = 0
 
     private val names = listOf("Appearance and scenes", "Weather and location", "Apps", "People", "Home and system", "Advanced", "About")
-    private val glyphs = listOf(Glyph.SPARKLE, Glyph.SUN, Glyph.TOGGLES, Glyph.PEOPLE, Glyph.GEAR, Glyph.SHIELD, Glyph.NOTE)
+    private val glyphs = listOf(Glyph.SPARKLE, Glyph.SUN, Glyph.GRID, Glyph.PEOPLE, Glyph.GEAR, Glyph.TOGGLES, Glyph.INFO)
 
     init {
         visibility = View.GONE

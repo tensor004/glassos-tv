@@ -1625,11 +1625,12 @@ class Splash(ctx: Context) : View(ctx) {
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 t = it.animatedValue as Float
+                if (t >= 0.9f) flush()
                 this@Splash.alpha = if (t > 0.9f) 1f - (t - 0.9f) / 0.1f else 1f
                 invalidate()
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: android.animation.Animator) { (parent as? android.view.ViewGroup)?.removeView(this@Splash) }
+                override fun onAnimationEnd(a: android.animation.Animator) { flush(); (parent as? android.view.ViewGroup)?.removeView(this@Splash) }
             })
             start()
         }
@@ -1716,11 +1717,28 @@ class Splash(ctx: Context) : View(ctx) {
 
     companion object {
         @Volatile private var shown = false
+        private var busy = false
+        private val queued = ArrayList<() -> Unit>()
+
+        /**
+         * Heavy start-up work on the main thread (building the dock and the app lists) waits until the lettering has been
+         * written, so it cannot make the writing stutter. Runs at once when no opening screen is up.
+         */
+        fun whenIdle(job: () -> Unit) { if (busy) queued.add(job) else job() }
+
+        private fun flush() {
+            busy = false
+            if (queued.isEmpty()) return
+            val q = ArrayList(queued)
+            queued.clear()
+            for (j in q) j()
+        }
 
         /** Puts the opening screen over the activity's content; only the first call in a process does anything. */
         fun show(a: android.app.Activity) {
             if (shown) return
             shown = true
+            busy = true
             val s = Splash(a)
             a.addContentView(s, android.view.ViewGroup.LayoutParams(-1, -1))
             s.post { s.start() }
