@@ -682,8 +682,9 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility == View.VISIBLE && active) {
             updateTime(); refreshWeather(false)
-            if (Genie.pending != null) postDelayed({ genieClose() }, 60)
-        } else if (visibility != View.VISIBLE) {
+            // The full-screen card is already up (see onAttachedToWindow or kept from the launch): fold it on the next frame.
+            if (Genie.pending != null) postOnAnimation { genieClose() }
+        } else if (visibility != View.VISIBLE && Genie.pending == null) {
             dropGenie()
         }
     }
@@ -692,7 +693,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
 
     private var genie: GenieView? = null
     private var genieAnim: android.animation.ValueAnimator? = null
-    private val genieGiveUp = Runnable { if (genie != null) genieClose() }
+    private val genieGiveUp = Runnable { if (genie != null && windowVisibility == View.VISIBLE) genieClose() }
 
     private fun dropGenie() {
         removeCallbacks(genieGiveUp)
@@ -793,6 +794,15 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         Genie.settingsFold = { genieFoldSettings() }
+        // Coming back from an app: cover the home with the card before its first frame, so nothing blinks.
+        val pkg = Genie.pending
+        if (pkg != null && genie == null && active) {
+            val icon = (0 until row.childCount).map { row.getChildAt(it) as DockIcon }.firstOrNull { it.pkg == pkg }
+            val v = GenieView(context, cardFor(icon?.bitmap), iconRect(icon))
+            v.p = 1f
+            genie = v
+            addView(v, LayoutParams(-1, -1))
+        }
     }
 
     override fun onDetachedFromWindow() {

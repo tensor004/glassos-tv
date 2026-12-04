@@ -48,3 +48,22 @@ s = s.replace(b, """            Glyph.GRID -> {
 """ + b)
 open(p, "w").write(s)
 print("Glyphs GRID and INFO added")
+
+# --- No blink between the genie card and the app: no system transition, overlay stays until the app has drawn ---
+p = root + "/app/src/main/java/io/github/abhishekkaisar/glassos/HomeScreen.kt"
+s = open(p).read()
+x = "val opts = from?.let { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() }"
+if s.count(x) != 1:
+    print("PATCH FAILED in HomeScreen.kt (startFrom)"); sys.exit(1)
+s = s.replace(x, x + " ?: ActivityOptions.makeCustomAnimation(ctx, 0, 0).toBundle()")
+open(p, "w").write(s)
+p = root + "/app/src/main/java/io/github/abhishekkaisar/glassos/HomeOverlay.kt"
+s = open(p).read()
+x = "try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Throwable) { }"
+y = "main.postDelayed(giveUp, APP_DRAW_MS)"
+if s.count(x) != 1 or s.count(y) != 1:
+    print("PATCH FAILED in HomeOverlay.kt"); sys.exit(1)
+s = s.replace(x, "try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), android.app.ActivityOptions.makeCustomAnimation(c, 0, 0).toBundle()) } catch (e: Throwable) { }")
+s = s.replace(y, "main.postDelayed(giveUp, if (Genie.pending != null) 1700L else APP_DRAW_MS)")
+open(p, "w").write(s)
+print("No-blink launch: applied")
