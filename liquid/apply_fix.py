@@ -79,5 +79,5 @@ def patch(fname, old, new):
 patch("ControlCenter.kt", "        a.requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 8)\n", "        // (never asked: the Wi-Fi name stays \"Connected\" without the location permission)\n")
 patch("ControlCenter.kt", "        NightStyle.setAskedLocation(context)\n", "        if (true) return\n        NightStyle.setAskedLocation(context)\n")
 patch("Setup.kt", "        if (Build.VERSION.SDK_INT >= 23) a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 7)\n", "        // (never asked: media access is not needed)\n")
-patch("HomeScreen.kt", "        if (a != null && Build.VERSION.SDK_INT >= 23 && !prefs.askedStorage && !storageGranted()) {", "        if (false && a != null && Build.VERSION.SDK_INT >= 23 && !prefs.askedStorage && !storageGranted()) {")
+patch("HomeScreen.kt", "            a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 7)\n        }\n        blockHome(true)", "            // (never asked: media access is not needed)\n        }\n        blockHome(true)")
 print("No location or media prompts: applied")
