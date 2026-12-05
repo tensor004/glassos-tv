@@ -1,6 +1,15 @@
 package io.github.abhishekkaisar.glassos
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.KeyEvent
+import android.view.ViewTreeObserver
+import android.animation.AnimatorSet
+import android.animation.ValueAnimator
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -384,6 +393,7 @@ internal class GenieView(ctx: Context, private val card: Bitmap, var rect: RectF
 class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: String?, private val gear: Boolean = false) : View(ctx) {
     var onClick: (() -> Unit)? = null
     var onFocus: ((Boolean) -> Unit)? = null
+    var onLongPress: (() -> Unit)? = null
     var bitmap: Bitmap? = null
         set(v) {
             field = v
@@ -405,6 +415,7 @@ class DockIcon(ctx: Context, private val size: Int, val label: String, val pkg: 
         isFocusable = true
         isClickable = true
         setOnClickListener { onClick?.invoke() }
+        setOnLongClickListener { if (onLongPress != null) { onLongPress?.invoke(); true } else false }
         if (gear) fill.shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), 0xFF5C5C61.toInt(), 0xFF2E2E31.toInt(), Shader.TileMode.CLAMP)
         else fill.color = 0xFF2B2B30.toInt()
     }
@@ -701,6 +712,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         } else if (visibility != View.VISIBLE && Genie.pending == null) {
             dropGenie()
         }
+        if (visibility != View.VISIBLE && busy) leaveMenuAndMove()
     }
 
     // ---------- Genie (open and close animation) ----------
@@ -865,6 +877,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             val icon = DockIcon(context, iconPx, e.label, e.pkg)
             missing.add(icon to e.pkg)
             icon.onClick = { genieLaunch(icon, e.pkg) }
+            icon.onLongPress = { openMenu(icon) }
             wire(icon)
             addIcon(icon)
         }
@@ -1007,7 +1020,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             v.pivotY = v.height.toFloat()
             v.scaleX = s
             v.scaleY = s
-            v.translationX = cx - (v.left + v.width / 2f)
+            v.translationX = cx - (v.left + v.width / 2f) + (slide[v] ?: 0f)
             val d = Math.min(cx, viewW - cx)
             val a = ((d + iconPx * 0.1f) / fz).coerceIn(0f, 1f)
             v.alpha = a * a * (3f - 2f * a)
@@ -1050,7 +1063,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     }
 
     private fun showTooltip(icon: DockIcon) {
-        tooltip.text = icon.label
+        tooltip.text = if (moving === icon) "Left or right to move, OK to place" else icon.label
         tooltip.visibility = View.VISIBLE
         placeTooltip(icon)
     }
@@ -1068,6 +1081,332 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         tooltip.translationY = top - tooltip.measuredHeight - dp(10f)
     }
 
+    // ---------- Long-press menu and reposition ----------
+
+    private val menuLayer = FrameLayout(context).apply { visibility = View.GONE; clipChildren = false }
+    private val menuScrim = View(context).apply { setBackgroundColor(0x73000000) }
+    private val menuPanel = GlassBox(context, sh * 30f / 1080f).apply {
+        glass.tint = 0.10f
+        glass.dark = 0.30f
+        glass.sheen = 0.10f
+        shadowAlpha = 0.5f
+    }
+    private val menuTitle = TextView(context).apply {
+        textSize = 15f; typeface = Fonts.medium; setTextColor(0x99FFFFFF.toInt()); gravity = Gravity.CENTER
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private var menuList: MenuList? = null
+    private var menuOpen = false
+    private var menuActions: List<() -> Unit> = emptyList()
+    private var menuAnim: AnimatorSet? = null
+    private var swallowOk = false
+    private var moving: DockIcon? = null
+    private var moveStart: List<DockIcon> = emptyList()
+    private var wiggle: ValueAnimator? = null
+    private var liftAnim: ValueAnimator? = null
+    private var slideAnim: ValueAnimator? = null
+    private var lastShift = 0L
+    private val slide = HashMap<View, Float>()
+
+    init {
+        menuLayer.addView(menuScrim, FrameLayout.LayoutParams(-1, -1))
+        menuLayer.addView(menuPanel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        addView(menuLayer, LayoutParams(-1, -1))
+    }
+
+    /** True while the long-press menu is up or an icon is being repositioned: the keys belong to them. */
+    val busy: Boolean get() = menuOpen || moving != null
+
+    fun back() { if (menuOpen) closeMenu() else if (moving != null) cancelMove() }
+
+    private fun leaveMenuAndMove() {
+        menuAnim?.cancel()
+        menuOpen = false
+        menuLayer.visibility = View.GONE
+        menuPanel.setLayerType(View.LAYER_TYPE_NONE, null)
+        if (moving != null) cancelMove()
+    }
+
+    private fun openMenu(icon: DockIcon) {
+        val pkg = icon.pkg ?: return
+        if (menuOpen || moving != null || genie != null) return
+        val ai = try { context.packageManager.getApplicationInfo(pkg, 0) } catch (e: Throwable) { null }
+        val system = ai != null && (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 &&
+            (ai.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+        val labels = listOf("Info", "Reposition", if (system) "Hide" else "Uninstall")
+        menuActions = listOf({ appInfo(pkg) }, { startMove(icon) }, { if (system) hideApp(pkg) else uninstall(pkg) })
+        menuTitle.text = icon.label
+        val list = MenuList(context, labels, 2)
+        menuList = list
+        menuPanel.removeAllViews()
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
+        }
+        col.addView(menuTitle, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dpi(8f) })
+        col.addView(list, LinearLayout.LayoutParams(dpi(250f), -2))
+        menuPanel.addView(col, FrameLayout.LayoutParams(-2, -2))
+        menuOpen = true
+        menuAnim?.cancel()
+        menuLayer.visibility = View.VISIBLE
+        menuPanel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val pw = menuPanel.measuredWidth
+        val ph = menuPanel.measuredHeight
+        val r = iconRect(icon)
+        val tx = (r.centerX() - pw / 2f).coerceIn(dp(12f), (width - pw - dp(12f)).coerceAtLeast(dp(12f)))
+        val ty = (r.top - ph - dp(16f)).coerceAtLeast(dp(12f))
+        menuPanel.translationX = tx
+        menuPanel.pivotX = pw / 2f
+        menuPanel.pivotY = ph.toFloat()
+        menuPanel.alpha = 0f
+        menuScrim.alpha = 0f
+        menuPanel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // The card springs up out of the icon: it grows from its bottom edge with a little overshoot while the home dims behind it.
+        val grow = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420
+            interpolator = OvershootInterpolator(1.35f)
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                val sc = 0.5f + 0.5f * v
+                menuPanel.scaleX = sc; menuPanel.scaleY = sc
+                menuPanel.translationY = ty + dp(18f) * (1f - v)
+            }
+        }
+        val fade = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { menuPanel.alpha = it.animatedValue as Float }
+        }
+        val dim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340
+            addUpdateListener { menuScrim.alpha = it.animatedValue as Float }
+        }
+        menuAnim = AnimatorSet().apply {
+            playTogether(grow, fade, dim)
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    menuPanel.setLayerType(View.LAYER_TYPE_NONE, null)
+                    invalidateDeep(menuPanel)
+                }
+            })
+            start()
+        }
+        invalidateDeep(menuPanel)
+    }
+
+    private fun closeMenu(then: (() -> Unit)? = null) {
+        if (!menuOpen) { then?.invoke(); return }
+        menuOpen = false
+        menuAnim?.cancel()
+        then?.invoke()
+        val s0 = menuPanel.scaleX
+        val a0 = menuPanel.alpha
+        val y0 = menuPanel.translationY
+        val d0 = menuScrim.alpha
+        menuPanel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        menuAnim = AnimatorSet().apply {
+            val v = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 200
+                interpolator = AccelerateInterpolator(1.3f)
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    val sc = s0 + (0.62f - s0) * f
+                    menuPanel.scaleX = sc; menuPanel.scaleY = sc
+                    menuPanel.alpha = a0 * (1f - f)
+                    menuPanel.translationY = y0 + dp(12f) * f
+                    menuScrim.alpha = d0 * (1f - f)
+                }
+            }
+            play(v)
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (cancelled || menuOpen) return
+                    menuLayer.visibility = View.GONE
+                    menuPanel.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+            })
+            start()
+        }
+    }
+
+    private fun pickMenu() {
+        val i = menuList?.sel ?: return
+        val action = menuActions.getOrNull(i) ?: return
+        swallowOk = true
+        closeMenu { action() }
+    }
+
+    private fun appInfo(pkg: String) {
+        try {
+            context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Throwable) {
+            android.widget.Toast.makeText(context, "This TV has no app info screen", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun uninstall(pkg: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Throwable) {
+            android.widget.Toast.makeText(context, "Open Info to uninstall this app", android.widget.Toast.LENGTH_SHORT).show()
+            appInfo(pkg)
+        }
+    }
+
+    private fun hideApp(pkg: String) {
+        home.prefs.hidden = home.prefs.hidden + pkg
+        android.widget.Toast.makeText(context, "Hidden. Settings > Hidden apps shows it again.", android.widget.Toast.LENGTH_LONG).show()
+        home.reloadDock()
+    }
+
+    // Reposition: the icon lifts and wiggles, left and right move it, OK places it, Back puts everything back.
+
+    private fun startMove(icon: DockIcon) {
+        moving = icon
+        moveStart = (0 until row.childCount).map { row.getChildAt(it) as DockIcon }
+        lastShift = 0L
+        showTooltip(icon)
+        icon.requestFocus()
+        liftAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300
+            interpolator = OvershootInterpolator(2.2f)
+            addUpdateListener { icon.translationY = -(it.animatedValue as Float) * dp(14f) }
+            start()
+        }
+        wiggle = ValueAnimator.ofFloat(-1f, 1f).apply {
+            duration = 230
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { icon.rotation = (it.animatedValue as Float) * 2.4f }
+            start()
+        }
+    }
+
+    private fun endMove() {
+        val ic = moving ?: return
+        moving = null
+        wiggle?.cancel(); wiggle = null
+        liftAnim?.cancel(); liftAnim = null
+        ic.animate().rotation(0f).translationY(0f).setDuration(260).setInterpolator(OvershootInterpolator(1.6f)).start()
+        if (ic.isFocused) showTooltip(ic)
+    }
+
+    private fun fixMargins() {
+        for (i in 0 until row.childCount) (row.getChildAt(i).layoutParams as LinearLayout.LayoutParams).leftMargin = if (i == 0) 0 else gapPx
+    }
+
+    private fun afterLayout(block: () -> Unit) {
+        row.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                row.viewTreeObserver.removeOnPreDrawListener(this)
+                block()
+                return true
+            }
+        })
+        row.requestLayout()
+    }
+
+    private fun shift(dir: Int) {
+        val ic = moving ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastShift < 130) return
+        val i = row.indexOfChild(ic)
+        val j = i + dir
+        if (j < 0 || j > row.childCount - 2) return   // the Settings icon stays last
+        lastShift = now
+        val other = row.getChildAt(j)
+        fun cx(v: View) = v.left + v.width / 2f + v.translationX
+        val pa = cx(ic)
+        val pb = cx(other)
+        row.removeView(ic)
+        row.addView(ic, j)
+        fixMargins()
+        ic.requestFocus()
+        magnifyTo(j)
+        afterLayout {
+            slide.clear()
+            applyMag()
+            val da = pa - cx(ic)
+            val db = pb - cx(other)
+            slide[ic] = da; slide[other] = db
+            slideAnim?.cancel()
+            slideAnim = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 280
+                interpolator = DecelerateInterpolator(1.8f)
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    slide[ic] = da * f; slide[other] = db * f
+                    applyMag()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: android.animation.Animator) { slide.clear() }
+                })
+                start()
+            }
+            applyMag()
+        }
+    }
+
+    private fun dropMove() {
+        val keys = (0 until row.childCount).mapNotNull { (row.getChildAt(it) as DockIcon).pkg }
+        endMove()
+        if (keys == shownPkgs) return
+        val shown = keys.toSet()
+        val topN = (home.prefs.dock?.filter { it in shown }?.distinct()?.size ?: HomeScreen.COLS).coerceIn(1, keys.size.coerceAtLeast(1))
+        shownPkgs = keys
+        home.prefs.dock = keys.take(topN)
+        home.prefs.order = keys.drop(topN)
+        home.reloadDock()
+    }
+
+    private fun cancelMove() {
+        val ic = moving ?: return
+        slideAnim?.cancel(); slide.clear()
+        row.removeAllViews()
+        for (v in moveStart) row.addView(v)
+        fixMargins()
+        ic.requestFocus()
+        endMove()
+        magnifyTo(row.indexOfChild(ic))
+        afterLayout { applyMag() }
+    }
+
+    /** Keys while the menu is up or an icon is being moved. Returns true when the key was used. */
+    fun handleKey(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+        // The press that picked an item (or placed the icon) must not then launch the app when it is let go.
+        if (ok && swallowOk) {
+            if (down && e.repeatCount == 0) swallowOk = false
+            else { if (!down) swallowOk = false; return true }
+        }
+        if (menuOpen) {
+            when {
+                code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU -> return false
+                code == KeyEvent.KEYCODE_DPAD_UP -> { if (down) menuList?.move(-1) }
+                code == KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) menuList?.move(1) }
+                ok -> { if (down && e.repeatCount == 0) pickMenu() }
+                else -> return false
+            }
+            return true
+        }
+        if (moving != null) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) shift(-1); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) shift(1); return true }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> return true
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (down && e.repeatCount == 0) { dropMove(); swallowOk = true }
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     fun invalidateGlass() {
         clock.invalidate()
         bar.invalidate()
@@ -1078,6 +1417,52 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     fun focusFirst() {
         val target = lastFocus?.takeIf { it.parent != null } ?: (if (row.childCount > 0) row.getChildAt(0) else null)
         (target ?: button).requestFocus()
+    }
+}
+
+/** The rows of the long-press menu: a white glass highlight slides between them, and the text under it turns dark. */
+internal class MenuList(ctx: Context, private val labels: List<String>, private val dangerIndex: Int) : View(ctx) {
+    var sel = 0
+        private set
+    private var hy = 0f
+    private var anim: ValueAnimator? = null
+    private val rowH = ctx.dp(48f)
+    private val gap = ctx.dp(4f)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val txt = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.medium; textSize = ctx.dp(18f) }
+    private val rect = RectF()
+
+    override fun onMeasure(w: Int, h: Int) {
+        val n = labels.size
+        setMeasuredDimension(MeasureSpec.getSize(w), (n * rowH + (n - 1) * gap).toInt())
+    }
+
+    fun move(d: Int) {
+        val n = (sel + d).coerceIn(0, labels.size - 1)
+        if (n == sel) return
+        sel = n
+        anim?.cancel()
+        anim = ValueAnimator.ofFloat(hy, n * (rowH + gap)).apply {
+            duration = 240
+            interpolator = OvershootInterpolator(0.9f)
+            addUpdateListener { hy = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val r = context.dp(16f)
+        rect.set(0f, hy, width.toFloat(), hy + rowH)
+        fill.color = 0xEBFFFFFF.toInt()
+        c.drawRoundRect(rect, r, r, fill)
+        for (i in labels.indices) {
+            val y = i * (rowH + gap)
+            val f = (1f - Math.abs(hy - y) / (rowH + gap)).coerceIn(0f, 1f)
+            val base = if (i == dangerIndex) 0xFFFF7B72.toInt() else 0xF2FFFFFF.toInt()
+            txt.color = lerpColor(base, if (i == dangerIndex) 0xFFD1242F.toInt() else 0xFF101218.toInt(), f)
+            val by = y + rowH / 2f - (txt.descent() + txt.ascent()) / 2f
+            c.drawText(labels[i], context.dp(20f), by, txt)
+        }
     }
 }
 

@@ -130,7 +130,7 @@ s = open(p).read()
 a = '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
 if s.count(a) != 1:
     print("PATCH FAILED in AndroidManifest.xml (boot permission line)"); sys.exit(1)
-open(p, "w").write(s.replace(a, a + '\n    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />'))
+open(p, "w").write(s.replace(a, a + '\n    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />\n    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />'))
 print("Memory cleaning: applied")
 
 # --- Remote shortcut buttons (Xiaomi PatchWall): every system home app on the TV is covered, not only Google's ---
@@ -221,3 +221,10 @@ patch("HomeScreen.kt", """    private fun applyApps(list: List<AppEntry>) {""", 
 
     private fun applyApps(list: List<AppEntry>) {""")
 print("Hide clutter once: applied")
+
+
+# --- Long-press menu on the Night dock: Back, Menu and keys belong to it while it is up ---
+patch("HomeScreen.kt", "    fun onBack() {\n        when {\n", "    fun onBack() {\n        when {\n            night.busy -> night.back()\n")
+patch("HomeScreen.kt", "        when {\n            night.prompt.isOpen -> night.prompt.close()\n            cc.isOpen -> cc.close()\n", "        when {\n            night.busy -> night.back()\n            night.prompt.isOpen -> night.prompt.close()\n            cc.isOpen -> cc.close()\n")
+patch("HomeScreen.kt", "        val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER\n        if (ok && eatOkUp) {", "        if (::night.isInitialized && night.active && night.handleKey(e)) return true\n        val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER\n        if (ok && eatOkUp) {")
+print("Dock menu hooks: applied")
