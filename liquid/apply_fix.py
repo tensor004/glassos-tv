@@ -145,6 +145,9 @@ patch("Platform.kt", """    fun stockHome(ctx: Context): String? =
     fun homePackages(ctx: Context): List<String> {
         val out = ArrayList<String>()
         for (p in ANDROID_TV_HOMES) if (installed(ctx, p)) out.add(p)
+        // Xiaomi's PatchWall does not always show up as a Home app, so its known packages are looked for by name.
+        for (p in arrayOf("com.mitv.tvhome", "com.mitv.tvhome.atv", "com.mitv.tvhome.mitvplus", "com.xiaomi.mitv.tvhome", "com.xiaomi.mitv.launcher"))
+            if (p !in out && installed(ctx, p)) out.add(p)
         try {
             for (ri in ctx.packageManager.queryIntentActivities(homeIntent(), 0)) {
                 val ai = ri.activityInfo
@@ -169,6 +172,11 @@ open(p, "w").write(s.replace(a, '''    <queries>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <package android:name="com.mitv.tvhome" />
+        <package android:name="com.mitv.tvhome.atv" />
+        <package android:name="com.mitv.tvhome.mitvplus" />
+        <package android:name="com.xiaomi.mitv.tvhome" />
+        <package android:name="com.xiaomi.mitv.launcher" />
     </queries>
 
 ''' + a))
