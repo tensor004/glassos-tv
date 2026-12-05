@@ -179,9 +179,8 @@ class BigClock(ctx: Context) : View(ctx) {
         body.shader = null
         body.colorFilter = null
         body.color = 0x2EFFFFFF
-        body.setShadowLayer(dp(20f), 0f, dp(8f), 0x80000000.toInt())
+        // No blurred shadow here: it spilled past the view and was cut off in a straight line, which read as a hazy frame.
         c.drawText(text, x, y, body)
-        body.clearShadowLayer()
         // The wallpaper, blurred and a little brighter, seen through the digits.
         val bmp = Backdrop.a.bmp
         if (bmp != null) {
