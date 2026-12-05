@@ -193,9 +193,9 @@ print("Early start after boot (Android TV): applied")
 
 # --- Hide TV system clutter (Xiaomi system apps, updaters, disclaimers, Netflix observer) once; Hidden apps shows them again ---
 patch("HomeScreen.kt", """            HomeShare.apps = list
-            ui { if (token == appsToken) applyApps(list) }""", """            HomeShare.apps = list
+            ui { Splash.whenIdle""", """            HomeShare.apps = list
             hideClutterOnce(list)
-            ui { if (token == appsToken) applyApps(list) }""")
+            ui { Splash.whenIdle""")
 patch("HomeScreen.kt", """    private fun applyApps(list: List<AppEntry>) {""", """    /** One time per list of rules: apps nobody opens on purpose are put into Hidden apps. The user can show any of them again. */
     private fun hideClutterOnce(list: List<AppEntry>) {
         try {
