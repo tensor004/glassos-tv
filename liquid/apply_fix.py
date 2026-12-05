@@ -190,3 +190,32 @@ print("Faster home cover: applied")
 patch("BootReceiver.kt", "if (!watcher && !Platform.isDefaultHome(context) && a != Intent.ACTION_LOCKED_BOOT_COMPLETED && !started && !HomeShare.mainResumed) {",
       "val fire = Platform.isFireTv(context)\n                if ((!watcher || !fire) && !Platform.isDefaultHome(context) && (!fire || a != Intent.ACTION_LOCKED_BOOT_COMPLETED) && (fire || Prefs(context).replaceHome) && !started && !HomeShare.mainResumed) {")
 print("Early start after boot (Android TV): applied")
+
+# --- Hide TV system clutter (Xiaomi system apps, updaters, disclaimers, Netflix observer) once; Hidden apps shows them again ---
+patch("HomeScreen.kt", """            HomeShare.apps = list
+            ui { if (token == appsToken) applyApps(list) }""", """            HomeShare.apps = list
+            hideClutterOnce(list)
+            ui { if (token == appsToken) applyApps(list) }""")
+patch("HomeScreen.kt", """    private fun applyApps(list: List<AppEntry>) {""", """    /** One time per list of rules: apps nobody opens on purpose are put into Hidden apps. The user can show any of them again. */
+    private fun hideClutterOnce(list: List<AppEntry>) {
+        try {
+            val sp = ctx.getSharedPreferences("glass_auto", Context.MODE_PRIVATE)
+            if (sp.getBoolean("clutter1", false)) return
+            val dock = prefs.dock?.toSet() ?: emptySet()
+            val out = HashSet<String>()
+            for (a in list) {
+                if (a.pkg in dock) continue
+                val l = a.label.lowercase().replace(" ", "")
+                val p = a.pkg.lowercase()
+                if (p.startsWith("com.xiaomi.") || p.startsWith("com.mitv.") || p.startsWith("com.duokan.") ||
+                    l.contains("xiaomi") || l.contains("updater") || l.contains("disclaimer") ||
+                    l.contains("netflixobserver") || l.contains("netfixobserver") || p.contains("netflix") && p.contains("observer"))
+                    out.add(a.pkg)
+            }
+            if (out.isNotEmpty()) prefs.hidden = prefs.hidden + out
+            sp.edit().putBoolean("clutter1", true).apply()
+        } catch (e: Throwable) { }
+    }
+
+    private fun applyApps(list: List<AppEntry>) {""")
+print("Hide clutter once: applied")
