@@ -469,7 +469,7 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
                 )),
                 SSection("REMOVE", listOf(
                     SItem("Prepare to uninstall", value = { "›" }) { prepareUninstall() }
-                ), note = "Releases GlassOS as a device admin so Android lets you uninstall it, and brings back the $plat home.")
+                ), note = "Releases GlassOS as a device admin so Android lets you uninstall it, brings back the $plat home and opens the uninstall screen.")
             )
             else -> emptyList()
         }
@@ -479,10 +479,28 @@ class SettingsView(private val act: HomeScreen) : FrameLayout(act.ctx) {
         Power.removeAdmin(context)
         act.setReplaceHome(false)
         refreshRows()
-        postDelayed({ if (isOpen) refreshRows() }, 800)
-        val msg = if (Platform.isFireTv(context) || !Platform.isDefaultHome(context)) "Device admin removed and ${Platform.name(context)} home restored. You can uninstall GlassOS now."
-        else "Device admin removed. Choose your old home in Settings > Apps > Default apps (or on Home), then uninstall GlassOS."
-        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        // Android takes a moment to drop the device admin; then Android's own uninstall screen opens for GlassOS.
+        postDelayed({
+            if (isOpen) refreshRows()
+            if (Power.adminActive(context)) {
+                android.widget.Toast.makeText(context, "GlassOS is still a device admin. Press the button once more.", android.widget.Toast.LENGTH_LONG).show()
+                Power.removeAdmin(context)
+            } else {
+                val msg = "Device admin removed. Confirm on the next screen to uninstall GlassOS."
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                try {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:" + context.packageName))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Throwable) {
+                    try {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e2: Throwable) {
+                        android.widget.Toast.makeText(context, "Open Settings > Apps > glassOS > Uninstall.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }, 700)
     }
 
     private val tiles = ArrayList<SceneTile>()
