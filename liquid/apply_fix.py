@@ -185,3 +185,8 @@ print("Home apps of the TV are covered: applied")
 # --- Cover the stock/PatchWall home faster: poll for the foreground change every 50 ms instead of 120 ms ---
 patch("HomeWatcher.kt", "private const val POLL_MS = 120L", "private const val POLL_MS = 50L")
 print("Faster home cover: applied")
+
+# --- Android TV: after a boot, open GlassOS as soon as the system allows, not only when the stock home appears ---
+patch("BootReceiver.kt", "if (!watcher && !Platform.isDefaultHome(context) && a != Intent.ACTION_LOCKED_BOOT_COMPLETED && !started && !HomeShare.mainResumed) {",
+      "val fire = Platform.isFireTv(context)\n                if ((!watcher || !fire) && !Platform.isDefaultHome(context) && (!fire || a != Intent.ACTION_LOCKED_BOOT_COMPLETED) && (fire || Prefs(context).replaceHome) && !started && !HomeShare.mainResumed) {")
+print("Early start after boot (Android TV): applied")
