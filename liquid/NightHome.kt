@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -149,6 +150,7 @@ class BigClock(ctx: Context) : View(ctx) {
     private val rim = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Fonts.medium; textAlign = Paint.Align.CENTER; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
     }
+    private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     private val m = Matrix()
     private val loc = IntArray(2)
     private var seenBmp: Bitmap? = null
@@ -166,6 +168,11 @@ class BigClock(ctx: Context) : View(ctx) {
         body.textSize = h * 1.12f
         rim.textSize = h * 1.12f
         rim.strokeWidth = dp(1.6f)
+        // Opaque in the middle, transparent at every edge (a rounded-rectangle-like fade built from two gradients).
+        fadePaint.shader = ComposeShader(
+            LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0, -1, -1, 0), floatArrayOf(0f, 0.22f, 0.78f, 1f), Shader.TileMode.CLAMP),
+            LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(0, -1, -1, 0), floatArrayOf(0f, 0.08f, 0.92f, 1f), Shader.TileMode.CLAMP),
+            PorterDuff.Mode.MULTIPLY)
         wash = LinearGradient(0f, 0f, 0f, h.toFloat(), 0x80FFFFFF.toInt(), 0x1FFFFFFF, Shader.TileMode.CLAMP)
         edge = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
             intArrayOf(0xF2FFFFFF.toInt(), 0x59FFFFFF, 0xB3FFFFFF.toInt(), 0x40FFFFFF), floatArrayOf(0f, 0.45f, 0.75f, 1f), Shader.TileMode.CLAMP)
@@ -179,7 +186,15 @@ class BigClock(ctx: Context) : View(ctx) {
         body.shader = null
         body.colorFilter = null
         body.color = 0x2EFFFFFF
-        // No blurred shadow here: it spilled past the view and was cut off in a straight line, which read as a hazy frame.
+        // The soft shadow, faded to nothing before the view's edges so it is never cut off in a straight line.
+        val sl = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        body.color = 0x01FFFFFF
+        body.setShadowLayer(dp(20f), 0f, dp(8f), 0x80000000.toInt())
+        c.drawText(text, x, y, body)
+        body.clearShadowLayer()
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fadePaint)
+        c.restoreToCount(sl)
+        body.color = 0x2EFFFFFF
         c.drawText(text, x, y, body)
         // The wallpaper, blurred and a little brighter, seen through the digits.
         val bmp = Backdrop.a.bmp
