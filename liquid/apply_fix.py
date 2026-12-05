@@ -153,6 +153,8 @@ patch("Platform.kt", """    fun stockHome(ctx: Context): String? =
                 val ai = ri.activityInfo
                 val pkg = ai.packageName
                 if (pkg == ctx.packageName || pkg == "android" || pkg in out) continue
+                // Settings, factory test and setup screens also declare Home, but they are not home screens: never cover them.
+                if (pkg.contains("settings") || pkg.contains("factory") || pkg.contains("setup") || pkg.contains("provision") || pkg.contains("tvsettings")) continue
                 if ((ai.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) continue
                 out.add(pkg)
             }
