@@ -181,3 +181,7 @@ open(p, "w").write(s.replace(a, '''    <queries>
 
 ''' + a))
 print("Home apps of the TV are covered: applied")
+
+# --- Cover the stock/PatchWall home faster: poll for the foreground change every 50 ms instead of 120 ms ---
+patch("HomeWatcher.kt", "private const val POLL_MS = 120L", "private const val POLL_MS = 50L")
+print("Faster home cover: applied")
