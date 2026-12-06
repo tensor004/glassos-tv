@@ -236,3 +236,11 @@ patch("BootReceiver.kt", "                    started = true\n", "              
 patch("HomeWatcher.kt", "main.post { if (!HomeShare.mainResumed && redirectWanted()) HomeOverlay.show(this) }", "main.post { if (!HomeShare.mainResumed && !HomeShare.bootStarting() && redirectWanted()) HomeOverlay.show(this) }")
 patch("MainActivity.kt", "        HomeShare.mainResumed = true\n", "        HomeShare.mainResumed = true\n        HomeShare.bootStartAt = 0L\n")
 print("Boot without cover window: applied")
+
+# --- Remote shortcut button pressed again quickly (PatchWall): the second cover is delayed, not dropped ---
+patch("HomeWatcher.kt", "    private var lastRedirect = 0L\n", "    private var lastRedirect = 0L\n    private var homeFront = false\n    private var redirectPending = false\n")
+patch("HomeWatcher.kt", "        if (t - lastRedirect < DEBOUNCE_MS) return\n        lastRedirect = t\n",
+      "        val wait = DEBOUNCE_MS - (t - lastRedirect)\n        if (wait > 0) {\n            // Pressed again at once: cover it as soon as the pause ends, if a home screen is still in front.\n            if (!redirectPending) {\n                redirectPending = true\n                main.postDelayed({ redirectPending = false; if (homeFront) bringBack(why) }, wait + 30)\n            }\n            return\n        }\n        lastRedirect = t\n")
+patch("HomeWatcher.kt", "private const val DEBOUNCE_MS = 1500L", "private const val DEBOUNCE_MS = 600L")
+patch("HomeWatcher.kt", "        if (amazonHome) {\n            // After a boot Fire OS", "        if (sawEvent) homeFront = amazonHome\n        if (amazonHome) {\n            // After a boot Fire OS")
+print("Quick repeat of the PatchWall button: applied")
