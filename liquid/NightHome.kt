@@ -555,7 +555,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
         textSize = 14f; typeface = Fonts.medium; setTextColor(0xE6FFFFFF.toInt())
         setShadowLayer(dp(8f), 0f, dp(1f), 0x66000000)
     }
-    private val dateRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val dateRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
     private val clockW = sw / 2
     private val clockH = sh * 230 / 1080
     private val clockTop = sh * 195 / 1080
@@ -629,12 +629,17 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
     init {
         clipChildren = false
         clipToPadding = false
-        val greeting = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        greeting.addView(hello, LinearLayout.LayoutParams(-2, -2))
-        dateRow.addView(dateLine, LinearLayout.LayoutParams(-2, -2))
-        dateRow.addView(wxSep, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dpi(8f) })
+        val greeting = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
+        // The soft text shadow is wider than the text itself. Each line gets room around it (and the same amount of negative margin, so
+        // nothing moves), so the blur is never cut off by the view's edge, which showed as a box behind each line.
+        val room = dpi(16f)
+        for (t in listOf(hello, dateLine, wxSep, wxText)) t.setPadding(room, room, room, room)
+        fun roomLp(left: Int = 0) = LinearLayout.LayoutParams(-2, -2).apply { setMargins(-room + left, -room, -room, -room) }
+        greeting.addView(hello, roomLp())
+        dateRow.addView(dateLine, roomLp())
+        dateRow.addView(wxSep, roomLp(dpi(8f)))
         dateRow.addView(wxIcon, LinearLayout.LayoutParams(sh * 24 / 1080, sh * 24 / 1080).apply { leftMargin = dpi(8f) })
-        dateRow.addView(wxText, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dpi(5f) })
+        dateRow.addView(wxText, roomLp(dpi(5f)))
         greeting.addView(dateRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpi(2f) })
         addView(greeting, LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = sh * 50 / 1080 })
         addView(clock, LayoutParams(clockW, clockH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = clockTop })
