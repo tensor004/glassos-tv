@@ -228,3 +228,11 @@ patch("HomeScreen.kt", "    fun onBack() {\n        when {\n", "    fun onBack()
 patch("HomeScreen.kt", "        when {\n            night.prompt.isOpen -> night.prompt.close()\n            cc.isOpen -> cc.close()\n", "        when {\n            night.busy -> night.back()\n            night.prompt.isOpen -> night.prompt.close()\n            cc.isOpen -> cc.close()\n")
 patch("HomeScreen.kt", "        val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER\n        if (ok && eatOkUp) {", "        if (::night.isInitialized && night.active && night.handleKey(e)) return true\n        val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER\n        if (ok && eatOkUp) {")
 print("Dock menu hooks: applied")
+
+
+# --- Boot: while GlassOS is starting itself after a boot, no cover window is put up in front of it (it took the remote's keys for seconds) ---
+patch("HomeScreen.kt", "    @Volatile var mainResumed = false\n", "    @Volatile var mainResumed = false\n    /** When GlassOS started itself after a boot (elapsed realtime), until its home is resumed. */\n    @Volatile var bootStartAt = 0L\n    fun bootStarting() = bootStartAt != 0L && android.os.SystemClock.elapsedRealtime() - bootStartAt < 20000L\n")
+patch("BootReceiver.kt", "                    started = true\n", "                    started = true\n                    HomeShare.bootStartAt = SystemClock.elapsedRealtime()\n")
+patch("HomeWatcher.kt", "main.post { if (!HomeShare.mainResumed && redirectWanted()) HomeOverlay.show(this) }", "main.post { if (!HomeShare.mainResumed && !HomeShare.bootStarting() && redirectWanted()) HomeOverlay.show(this) }")
+patch("MainActivity.kt", "        HomeShare.mainResumed = true\n", "        HomeShare.mainResumed = true\n        HomeShare.bootStartAt = 0L\n")
+print("Boot without cover window: applied")

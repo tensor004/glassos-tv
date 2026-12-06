@@ -896,7 +896,11 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             (again.firstOrNull { it.pkg != null && it.pkg == keep } ?: again.firstOrNull())?.requestFocus()
         }
         bar.invalidate()
-        row.post { applyMag() }
+        row.post {
+            applyMag()
+            // Nothing holds the focus yet (the home has just come up): the selector goes to the first app, so the remote works at once.
+            if (!Splash.isBusy && !hadFocus && focusedIcon == null && !busy && windowVisibility == View.VISIBLE && home.resumed) focusFirst()
+        }
     }
 
     private fun addIcon(icon: DockIcon) {
@@ -1143,6 +1147,7 @@ class NightHome(private val home: HomeScreen) : FrameLayout(home.ctx) {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
         }
+        (menuTitle.parent as? android.view.ViewGroup)?.removeView(menuTitle)
         col.addView(menuTitle, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dpi(8f) })
         col.addView(list, LinearLayout.LayoutParams(dpi(250f), -2))
         menuPanel.addView(col, FrameLayout.LayoutParams(-2, -2))
@@ -2127,6 +2132,7 @@ class Splash(ctx: Context) : View(ctx) {
     companion object {
         @Volatile private var shown = false
         private var busy = false
+        val isBusy: Boolean get() = busy
         private val queued = ArrayList<() -> Unit>()
 
         /**
